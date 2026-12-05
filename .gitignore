@@ -18,3 +18,5 @@ coverage/
 
 # OS files
 .DS_Store
+
+/src/generated/prisma

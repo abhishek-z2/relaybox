@@ -1,0 +1,113 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+        provider = "prisma-client"
+        output   = "../src/generated/prisma"
+}
+
+datasource db {
+        provider = "postgresql"
+}
+
+model Owner {
+        id        String   @id @default(cuid())
+        name      String
+        createdAt DateTime @default(now())
+
+        apiKeys   ApiKey[]
+        endpoints Endpoint[]
+        events    Event[]
+}
+
+model ApiKey {
+        id        String    @id @default(cuid())
+        ownerId   String
+        keyHash   String    @unique
+        revokedAt DateTime?
+        createdAt DateTime  @default(now())
+
+        owner Owner @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+        @@index([ownerId])
+}
+
+model Endpoint {
+        id            String   @id @default(cuid())
+        ownerId       String
+        url           String
+        signingSecret String
+        enabled       Boolean  @default(true)
+        createdAt     DateTime @default(now())
+
+        owner      Owner      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+        deliveries Delivery[]
+
+        @@index([ownerId])
+}
+
+model Event {
+        id             String   @id @default(cuid())
+        ownerId        String
+        eventType      String
+        payload        Json
+        createdAt      DateTime @default(now())
+        idempotencyKey String?
+
+        owner      Owner      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+        deliveries Delivery[]
+
+        @@unique([ownerId, idempotencyKey])
+}
+
+enum DeliveryStatus {
+        PENDING
+        IN_FLIGHT
+        SUCCEEDED
+        DEAD
+}
+
+model Delivery {
+        id            String         @id @default(cuid())
+        eventId       String
+        endpointId    String
+        status        DeliveryStatus @default(PENDING)
+        retryCount    Int            @default(0)
+        nextAttemptAt DateTime?
+        claimCount    Int            @default(0)
+        lockedUntil   DateTime?
+        createdAt     DateTime       @default(now())
+        updatedAt     DateTime       @updatedAt
+
+        event            Event             @relation(fields: [eventId], references: [id], onDelete: Cascade)
+        endpoint         Endpoint          @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+        deliveryAttempts DeliveryAttempt[]
+
+        @@unique([eventId, endpointId])
+        @@index([status, nextAttemptAt])
+}
+
+model DeliveryAttempt {
+        id         String          @id @default(cuid())
+        deliveryId String
+        claimCount Int
+        outcome    AttemptOutcome?
+        httpStatus Int?
+        durationMs Int?
+        error      String?
+        createdAt  DateTime        @default(now())
+
+        delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+        @@unique([deliveryId, claimCount])
+}
+
+enum AttemptOutcome {
+        SUCCESS
+        RETRYABLE_FAILURE
+        PERMANENT_FAILURE
+        STALE
+        ABANDONED
+}
