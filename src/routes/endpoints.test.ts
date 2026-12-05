@@ -141,6 +141,52 @@ describe("GET /api/endpoints", () => {
     expect(response.status).toBe(200);
     expect(response.body.endpoints).toEqual([]);
   });
+  it("does not list endpoints belonging to another owner", async () => {
+    const otherOwner = await prisma.owner.create({
+      data: { name: "Another Owner" },
+    });
+
+    await prisma.endpoint.create({
+      data: {
+        ownerId: otherOwner.id,
+        url: "https://example.com/other",
+        signingSecret: randomBytes(32).toString("base64url"),
+      },
+    });
+
+    const response = await request(app)
+      .get("/api/endpoints")
+      .set("Authorization", `Bearer ${rawApiKey}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.endpoints).toHaveLength(0);
+
+    await prisma.owner.delete({
+      where: { id: otherOwner.id },
+    });
+  });
+
+  it("returns disabled endpoints with enabled set to false", async () => {
+    const endpoint = await prisma.endpoint.create({
+      data: {
+        ownerId,
+        url: "https://example.com/disabled",
+        signingSecret: randomBytes(32).toString("base64url"),
+        enabled: false,
+      },
+    });
+
+    const response = await request(app)
+      .get("/api/endpoints")
+      .set("Authorization", `Bearer ${rawApiKey}`);
+
+    const returnedEndpoint = response.body.endpoints.find(
+      (item: { id: string }) => item.id === endpoint.id,
+    );
+
+    expect(returnedEndpoint).toBeDefined();
+    expect(returnedEndpoint.enabled).toBe(false);
+  });
 });
 describe("PATCH /api/endpoints/:id", () => {
   it("updates the enabled state of an owned endpoint", async () => {
