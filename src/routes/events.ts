@@ -1,0 +1,125 @@
+import { Router } from "express";
+import { prisma } from "../lib/prisma.js";
+import { Prisma } from "../generated/prisma/client.js";
+import { z } from "zod";
+import { requireApiKey } from "../middleware/require-api-key.js";
+
+const router = Router();
+
+router.use(requireApiKey);
+
+const createEventSchema = z
+  .object({
+    eventType: z.string().trim().min(1),
+    payload: z.json(),
+  })
+  .strict();
+
+const idempotencyKeySchema = z.string().trim().min(1).optional();
+
+router.post("/", async (req, res) => {
+  const bodyResult = createEventSchema.safeParse(req.body);
+
+  if (!bodyResult.success) {
+    res.status(400).json({
+      error: "Invalid request body",
+      details: bodyResult.error.issues,
+    });
+    return;
+  }
+
+  const idempotencyKeyResult = idempotencyKeySchema.safeParse(
+    req.get("Idempotency-Key"),
+  );
+  if (!idempotencyKeyResult.success) {
+    res.status(400).json({
+      error: "Invalid Idempotency-Key header",
+      details: idempotencyKeyResult.error.issues,
+    });
+    return;
+  }
+
+  const ownerId = req.auth!.ownerId;
+  const idempotencyKey = idempotencyKeyResult.data;
+  if (idempotencyKey) {
+    const existingEvent = await prisma.event.findUnique({
+      where: {
+        ownerId_idempotencyKey: {
+          ownerId,
+          idempotencyKey,
+        },
+      },
+    });
+    if (existingEvent) {
+      res.status(200).json({
+        message: "Event already accepted",
+        eventId: existingEvent.id,
+      });
+      return;
+    }
+  }
+  try {
+    const event = await prisma.$transaction(async (tx) => {
+      const endpoints = await tx.endpoint.findMany({
+        where: {
+          ownerId,
+          enabled: true,
+        },
+        select: {
+          id: true,
+        },
+      });
+      const event = await tx.event.create({
+        data: {
+          ownerId,
+          eventType: bodyResult.data.eventType,
+          payload:
+            bodyResult.data.payload === null
+              ? Prisma.JsonNull
+              : bodyResult.data.payload,
+          idempotencyKey: idempotencyKeyResult.data ?? null,
+        },
+      });
+
+      if (endpoints.length > 0) {
+        await tx.delivery.createMany({
+          data: endpoints.map((endpoint) => ({
+            eventId: event.id,
+            endpointId: endpoint.id,
+          })),
+        });
+      }
+      return event;
+    });
+
+    res.status(202).json({
+      message: "Event accepted",
+      eventId: event.id,
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002" &&
+      idempotencyKey
+    ) {
+      const existingEvent = await prisma.event.findUnique({
+        where: {
+          ownerId_idempotencyKey: {
+            ownerId,
+            idempotencyKey,
+          },
+        },
+      });
+      if (existingEvent) {
+        res.status(200).json({
+          message: "Event already accepted",
+          eventId: existingEvent.id,
+        });
+        return;
+      }
+    }
+    throw error;
+  }
+});
+
+export default router;

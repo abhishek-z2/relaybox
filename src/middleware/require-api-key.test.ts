@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomBytes } from "node:crypto";
 import request from "supertest";
 
 import app from "../app.js";
 import { prisma } from "../lib/prisma.js";
 import { hashApiKey } from "../lib/api-keys.js";
 
-const validRawKey = "test-valid-api-key";
-const revokedRawKey = "test-revoked-api-key";
+const validRawKey = randomBytes(32).toString("base64url");
+const revokedRawKey = randomBytes(32).toString("base64url");
 
 let ownerId: string;
 

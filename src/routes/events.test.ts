@@ -1,0 +1,203 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import request from "supertest";
+import { randomBytes } from "node:crypto";
+
+import app from "../app.js";
+import { prisma } from "../lib/prisma.js";
+import { hashApiKey } from "../lib/api-keys.js";
+
+let ownerId: string;
+let rawApiKey: string;
+
+beforeEach(async () => {
+  rawApiKey = randomBytes(32).toString("base64url");
+
+  const owner = await prisma.owner.create({
+    data: {
+      name: "Event Test Owner",
+      apiKeys: {
+        create: {
+          keyHash: hashApiKey(rawApiKey),
+        },
+      },
+    },
+  });
+
+  ownerId = owner.id;
+});
+
+afterEach(async () => {
+  if (ownerId) {
+    await prisma.owner.delete({
+      where: { id: ownerId },
+    });
+  }
+});
+
+afterAll(async () => {
+  await prisma.$disconnect();
+});
+
+function authenticatedRequest() {
+  return request(app)
+    .post("/api/events")
+    .set("Authorization", `Bearer ${rawApiKey}`);
+}
+
+describe("POST /api/events", () => {
+  it("creates an event and a delivery for each enabled endpoint", async () => {
+    const enabledEndpoint1 = await prisma.endpoint.create({
+      data: {
+        ownerId,
+        url: "https://example.com/first",
+        signingSecret: randomBytes(32).toString("base64url"),
+      },
+    });
+
+    const enabledEndpoint2 = await prisma.endpoint.create({
+      data: {
+        ownerId,
+        url: "https://example.com/second",
+        signingSecret: randomBytes(32).toString("base64url"),
+      },
+    });
+
+    const disabledEndpoint = await prisma.endpoint.create({
+      data: {
+        ownerId,
+        url: "https://example.com/disabled",
+        signingSecret: randomBytes(32).toString("base64url"),
+        enabled: false,
+      },
+    });
+
+    const response = await authenticatedRequest().send({
+      eventType: "order.created",
+      payload: { orderId: "ord_123" },
+    });
+
+    expect(response.status).toBe(202);
+
+    const events = await prisma.event.findMany({
+      where: { ownerId },
+      include: { deliveries: true },
+    });
+
+    expect(events).toHaveLength(1);
+    expect(events[0].eventType).toBe("order.created");
+    expect(events[0].payload).toEqual({ orderId: "ord_123" });
+
+    const deliveries = events[0].deliveries;
+
+    expect(deliveries).toHaveLength(2);
+
+    const deliveredEndpointIds = deliveries.map(
+      (delivery) => delivery.endpointId,
+    );
+
+    expect(deliveredEndpointIds).toContain(enabledEndpoint1.id);
+    expect(deliveredEndpointIds).toContain(enabledEndpoint2.id);
+    expect(deliveredEndpointIds).not.toContain(disabledEndpoint.id);
+  });
+
+  it("rolls back an event when a transaction fails after creating it", async () => {
+    const transaction = prisma.$transaction(async (tx) => {
+      await tx.event.create({
+        data: {
+          ownerId,
+          eventType: "test.rollback",
+          payload: { shouldRollback: true },
+        },
+      });
+
+      // Deliberately simulate a failure after the Event insert.
+      throw new Error("Simulated failure");
+    });
+
+    await expect(transaction).rejects.toThrow("Simulated failure");
+
+    const eventCount = await prisma.event.count({
+      where: { ownerId },
+    });
+
+    const deliveryCount = await prisma.delivery.count({
+      where: {
+        event: { ownerId },
+      },
+    });
+
+    expect(eventCount).toBe(0);
+    expect(deliveryCount).toBe(0);
+  });
+  it("returns the original event for a duplicate idempotency key", async () => {
+    const endpoint = await prisma.endpoint.create({
+      data: {
+        ownerId,
+        url: "https://example.com/webhook",
+        signingSecret: randomBytes(32).toString("base64url"),
+      },
+    });
+
+    const payload = {
+      eventType: "order.created",
+      payload: { orderId: "ord_123" },
+    };
+
+    const firstResponse = await authenticatedRequest()
+      .set("Idempotency-Key", "checkout-123")
+      .send(payload);
+
+    const secondResponse = await authenticatedRequest()
+      .set("Idempotency-Key", "checkout-123")
+      .send(payload);
+
+    expect(firstResponse.status).toBe(202);
+    expect(secondResponse.status).toBe(200);
+
+    expect(secondResponse.body.eventId).toBe(firstResponse.body.eventId);
+
+    expect(await prisma.event.count({ where: { ownerId } })).toBe(1);
+
+    expect(
+      await prisma.delivery.count({
+        where: { endpointId: endpoint.id },
+      }),
+    ).toBe(1);
+  });
+  it("handles concurrent submissions with the same idempotency key", async () => {
+    const endpoint = await prisma.endpoint.create({
+      data: {
+        ownerId,
+        url: "https://example.com/webhook",
+        signingSecret: randomBytes(32).toString("base64url"),
+      },
+    });
+
+    const payload = {
+      eventType: "order.created",
+      payload: { orderId: "ord_concurrent" },
+    };
+
+    const responses = await Promise.all([
+      authenticatedRequest()
+        .set("Idempotency-Key", "concurrent-checkout-123")
+        .send(payload),
+
+      authenticatedRequest()
+        .set("Idempotency-Key", "concurrent-checkout-123")
+        .send(payload),
+    ]);
+
+    expect(responses.map((response) => response.status)).toContain(202);
+
+    expect(responses[0].body.eventId).toBe(responses[1].body.eventId);
+
+    expect(await prisma.event.count({ where: { ownerId } })).toBe(1);
+
+    expect(
+      await prisma.delivery.count({
+        where: { endpointId: endpoint.id },
+      }),
+    ).toBe(1);
+  });
+});
