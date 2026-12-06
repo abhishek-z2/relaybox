@@ -200,4 +200,146 @@ describe("POST /api/events", () => {
       }),
     ).toBe(1);
   });
+
+  it("returns events with pagination", async () => {
+    // Create 5 events for this owner
+    for (let i = 1; i <= 5; i++) {
+      await prisma.event.create({
+        data: {
+          ownerId,
+          eventType: `test.event.${i}`,
+          payload: { index: i },
+        },
+      });
+    }
+
+    // Request page 1
+    const firstResponse = await request(app)
+      .get("/api/events?page=1&limit=2")
+      .set("Authorization", `Bearer ${rawApiKey}`);
+
+    // Request page 2
+    const secondResponse = await request(app)
+      .get("/api/events?page=2&limit=2")
+      .set("Authorization", `Bearer ${rawApiKey}`);
+
+    expect(firstResponse.status).toBe(200);
+    expect(secondResponse.status).toBe(200);
+
+    expect(firstResponse.body.events).toHaveLength(2);
+    expect(secondResponse.body.events).toHaveLength(2);
+
+    // Verify pagination metadata
+    expect(firstResponse.body.pagination).toEqual({
+      page: 1,
+      limit: 2,
+      total: 5,
+      totalPages: 3,
+    });
+
+    expect(secondResponse.body.pagination).toEqual({
+      page: 2,
+      limit: 2,
+      total: 5,
+      totalPages: 3,
+    });
+
+    // Verify pages don't contain overlapping events
+    const firstPageIds = firstResponse.body.events.map(
+      (event: { id: string }) => event.id,
+    );
+
+    const secondPageIds = secondResponse.body.events.map(
+      (event: { id: string }) => event.id,
+    );
+
+    expect(firstPageIds).not.toEqual(expect.arrayContaining(secondPageIds));
+  });
+
+  it("uses default pagination values when parameters are omitted", async () => {
+    for (let i = 1; i <= 3; i++) {
+      await prisma.event.create({
+        data: {
+          ownerId,
+          eventType: `test.event.${i}`,
+          payload: {},
+        },
+      });
+    }
+
+    const response = await request(app)
+      .get("/api/events")
+      .set("Authorization", `Bearer ${rawApiKey}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.events).toHaveLength(3);
+
+    expect(response.body.pagination).toEqual({
+      page: 1,
+      limit: 20,
+      total: 3,
+      totalPages: 1,
+    });
+  });
+  it.each([
+    ["page=abc", "non-numeric page"],
+    ["page=0", "zero page"],
+    ["page=-1", "negative page"],
+    ["page=1.5", "decimal page"],
+    ["limit=101", "limit above maximum"],
+    ["limit=0", "zero limit"],
+  ])("rejects invalid pagination: %s (%s)", async (query) => {
+    const response = await request(app)
+      .get(`/api/events?${query}`)
+      .set("Authorization", `Bearer ${rawApiKey}`);
+
+    expect(response.status).toBe(400);
+  });
+  it("only returns events belonging to the authenticated owner", async () => {
+    // Create another owner with their own API key
+    const otherRawApiKey = randomBytes(32).toString("base64url");
+
+    const otherOwner = await prisma.owner.create({
+      data: {
+        name: "Another Owner",
+        apiKeys: {
+          create: {
+            keyHash: hashApiKey(otherRawApiKey),
+          },
+        },
+      },
+    });
+
+    try {
+      // Create one event for each owner
+      await prisma.event.create({
+        data: {
+          ownerId,
+          eventType: "my.event",
+          payload: { owner: "first" },
+        },
+      });
+
+      await prisma.event.create({
+        data: {
+          ownerId: otherOwner.id,
+          eventType: "other.event",
+          payload: { owner: "second" },
+        },
+      });
+
+      // Request events using the first owner's API key
+      const response = await request(app)
+        .get("/api/events")
+        .set("Authorization", `Bearer ${rawApiKey}`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.events).toHaveLength(1);
+      expect(response.body.events[0].eventType).toBe("my.event");
+    } finally {
+      await prisma.owner.delete({
+        where: { id: otherOwner.id },
+      });
+    }
+  });
 });

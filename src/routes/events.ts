@@ -122,4 +122,48 @@ router.post("/", async (req, res) => {
   }
 });
 
+const paginationSchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+});
+
+router.get("/", async (req, res) => {
+  const result = paginationSchema.safeParse(req.query);
+  if (!result.success) {
+    res.status(400).json({
+      error: "Invalid pagination parameters",
+      details: result.error.issues,
+    });
+    return;
+  }
+
+  const { page, limit } = result.data;
+  const skip = (page - 1) * limit;
+
+  const ownerId = req.auth!.ownerId;
+
+  const [events, total] = await Promise.all([
+    prisma.event.findMany({
+      where: {
+        ownerId,
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip,
+      take: limit,
+    }),
+    prisma.event.count({
+      where: { ownerId },
+    }),
+  ]);
+  res.json({
+    events,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  });
+});
+
 export default router;
