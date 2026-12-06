@@ -342,4 +342,77 @@ describe("POST /api/events", () => {
       });
     }
   });
+  it("returns an event with its deliveries", async () => {
+    const endpoint = await prisma.endpoint.create({
+      data: {
+        ownerId,
+        url: "https://example.com/webhook",
+        signingSecret: randomBytes(32).toString("base64url"),
+      },
+    });
+
+    const event = await prisma.event.create({
+      data: {
+        ownerId,
+        eventType: "order.created",
+        payload: { orderId: "ord_123" },
+        deliveries: {
+          create: {
+            endpointId: endpoint.id,
+          },
+        },
+      },
+    });
+
+    const response = await request(app)
+      .get(`/api/events/${event.id}`)
+      .set("Authorization", `Bearer ${rawApiKey}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.event.id).toBe(event.id);
+    expect(response.body.event.deliveries).toHaveLength(1);
+
+    expect(response.body.event.deliveries[0]).not.toHaveProperty("claimCount");
+    expect(response.body.event.deliveries[0]).not.toHaveProperty("lockedUntil");
+  });
+  it("returns 404 for a nonexistent event", async () => {
+    const response = await request(app)
+      .get("/api/events/nonexistent-event")
+      .set("Authorization", `Bearer ${rawApiKey}`);
+
+    expect(response.status).toBe(404);
+  });
+  it("does not allow access to another owner's event", async () => {
+    const otherOwner = await prisma.owner.create({
+      data: {
+        name: "Another Owner",
+        apiKeys: {
+          create: {
+            keyHash: hashApiKey(randomBytes(32).toString("base64url")),
+          },
+        },
+      },
+    });
+
+    try {
+      const otherEvent = await prisma.event.create({
+        data: {
+          ownerId: otherOwner.id,
+          eventType: "private.event",
+          payload: {},
+        },
+      });
+
+      const response = await request(app)
+        .get(`/api/events/${otherEvent.id}`)
+        .set("Authorization", `Bearer ${rawApiKey}`);
+
+      expect(response.status).toBe(404);
+      expect(response.body.error).toBe("Event not found");
+    } finally {
+      await prisma.owner.delete({
+        where: { id: otherOwner.id },
+      });
+    }
+  });
 });

@@ -166,4 +166,34 @@ router.get("/", async (req, res) => {
   });
 });
 
+router.get("/:id", async (req, res) => {
+  const ownerId = req.auth!.ownerId;
+  const event = await prisma.event.findFirst({
+    where: {
+      ownerId,
+      id: req.params.id,
+    },
+    include: {
+      //include is additive.  in addition to the scalar objects from the top level model (Event)
+      deliveries: {
+        select: {
+          id: true,
+          status: true,
+          retryCount: true,
+          nextAttemptAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      },
+    },
+  });
+  if (!event) {
+    res.status(404).json({
+      error: "Event not found",
+    });
+    return;
+  }
+  res.json({ event });
+});
+
 export default router;
