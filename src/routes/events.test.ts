@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import request from "supertest";
 import { randomBytes } from "node:crypto";
 
@@ -100,34 +108,69 @@ describe("POST /api/events", () => {
     expect(deliveredEndpointIds).not.toContain(disabledEndpoint.id);
   });
 
-  it("rolls back an event when a transaction fails after creating it", async () => {
-    const transaction = prisma.$transaction(async (tx) => {
-      await tx.event.create({
-        data: {
-          ownerId,
-          eventType: "test.rollback",
-          payload: { shouldRollback: true },
-        },
-      });
-
-      // Deliberately simulate a failure after the Event insert.
-      throw new Error("Simulated failure");
-    });
-
-    await expect(transaction).rejects.toThrow("Simulated failure");
-
-    const eventCount = await prisma.event.count({
-      where: { ownerId },
-    });
-
-    const deliveryCount = await prisma.delivery.count({
-      where: {
-        event: { ownerId },
+  it("rolls back the event when delivery creation fails during ingestion", async () => {
+    await prisma.endpoint.create({
+      data: {
+        ownerId,
+        url: "https://example.com/webhook",
+        signingSecret: randomBytes(32).toString("base64url"),
       },
     });
 
-    expect(eventCount).toBe(0);
-    expect(deliveryCount).toBe(0);
+    const originalTransaction = prisma.$transaction.bind(prisma);
+
+    const transactionSpy = vi.spyOn(prisma, "$transaction");
+
+    transactionSpy.mockImplementation(async (callback: any) => {
+      return originalTransaction(async (tx) => {
+        // Wrap the real transaction client.
+        const failingTx = new Proxy(tx, {
+          get(target, property, receiver) {
+            if (property === "delivery") {
+              return new Proxy(target.delivery, {
+                get(deliveryTarget, deliveryProperty, deliveryReceiver) {
+                  if (deliveryProperty === "createMany") {
+                    return async () => {
+                      throw new Error("Simulated delivery creation failure");
+                    };
+                  }
+
+                  return Reflect.get(
+                    deliveryTarget,
+                    deliveryProperty,
+                    deliveryReceiver,
+                  );
+                },
+              });
+            }
+
+            return Reflect.get(target, property, receiver);
+          },
+        });
+
+        return callback(failingTx);
+      });
+    });
+
+    try {
+      const response = await authenticatedRequest().send({
+        eventType: "order.created",
+        payload: { orderId: "ord_rollback" },
+      });
+
+      expect(response.status).toBe(500);
+
+      // Verify the real database state, not the mock.
+      expect(await prisma.event.count({ where: { ownerId } })).toBe(0);
+
+      expect(
+        await prisma.delivery.count({
+          where: { event: { ownerId } },
+        }),
+      ).toBe(0);
+    } finally {
+      transactionSpy.mockRestore();
+    }
   });
   it("returns the original event for a duplicate idempotency key", async () => {
     const endpoint = await prisma.endpoint.create({
