@@ -5,9 +5,10 @@ const app = express();
 app.use(express.json());
 
 // Normal successful response
-app.post("/200", (req, res) => {
+app.post("/200", async (req, res) => {
   console.log("[200] Received:", req.body);
 
+  await new Promise((resolve) => setTimeout(resolve, 500));
   res.status(200).json({
     message: "Request received successfully",
   });

@@ -9,8 +9,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:bootstrap": "tsx scripts/bootstrap.ts",
-    "worker": "tsx watch src/worker/server.ts",
-    "mock": "tsx watch src/mock-receiver/server.ts"
+    "worker": "tsx src/worker/server.ts",
+    "mock": "tsx watch src/mock-receiver/server.ts",
+    "seed:deliveries": "tsx scripts/seed-deliveries.ts"
   },
   "repository": {
     "type": "git",
