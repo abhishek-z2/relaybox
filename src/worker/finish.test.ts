@@ -242,5 +242,54 @@ describe("finishDelivery", () => {
     });
 
     expect(updated.status).toBe("IN_FLIGHT");
+
+    const attempt = await prisma.deliveryAttempt.findUniqueOrThrow({
+      where: {
+        deliveryId_claimCount: {
+          deliveryId: delivery.id,
+          claimCount: 1,
+        },
+      },
+    });
+
+    expect(attempt.outcome).toBeNull();
+  });
+  it("prevents a stale worker from modifying a reclaimed delivery", async () => {
+    const delivery = await createDelivery();
+    await createAttempt(delivery.id);
+
+    // Simulate Worker B reclaiming the delivery.
+    await prisma.delivery.update({
+      where: { id: delivery.id },
+      data: { claimCount: 2 },
+    });
+
+    // Worker A returns late with its old fencing token.
+    const result = await finishDelivery({
+      deliveryId: delivery.id,
+      claimCount: 1,
+      classification: { kind: "SUCCESS", httpStatus: 200 },
+      durationMs: 120,
+    });
+
+    expect(result).toBe(false);
+
+    const updatedDelivery = await prisma.delivery.findUniqueOrThrow({
+      where: { id: delivery.id },
+    });
+
+    expect(updatedDelivery.status).toBe("IN_FLIGHT");
+    expect(updatedDelivery.claimCount).toBe(2);
+
+    const attempt = await prisma.deliveryAttempt.findUniqueOrThrow({
+      where: {
+        deliveryId_claimCount: {
+          deliveryId: delivery.id,
+          claimCount: 1,
+        },
+      },
+    });
+
+    expect(attempt.outcome).toBe("STALE");
   });
 });
