@@ -90,7 +90,7 @@ export async function finishDelivery(
         where: {
           deliveryId: input.deliveryId,
           claimCount: input.claimCount,
-          outcome: null,
+          OR: [{ outcome: null }, { outcome: "ABANDONED" }],
         },
         data: {
           outcome: "STALE",
