@@ -27,9 +27,15 @@ app.post("/500", (req, res) => {
 app.post("/429", (req, res) => {
   console.log("[429] Received:", req.body);
 
+  res.setHeader("Retry-After", "10");
   res.status(429).json({
     message: "Too many requests",
   });
+});
+
+app.post("/400", (req, res) => {
+  console.log("[400] Received:", req.body);
+  res.status(400).json({ message: "Bad request" });
 });
 
 // Simulate a receiver that takes too long to respond
