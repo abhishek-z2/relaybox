@@ -16,6 +16,9 @@ export type ClaimedDelivery = {
   eventType: string;
   payload: unknown;
   endpointUrl: string;
+  eventId: string;
+  eventCreatedAt: Date;
+  signingSecret: string;
 };
 
 export async function claimDeliveries(): Promise<ClaimedDelivery[]> {
@@ -142,13 +145,16 @@ export async function claimDeliveries(): Promise<ClaimedDelivery[]> {
         id: true,
         event: {
           select: {
+            id: true,
             eventType: true,
             payload: true,
+            createdAt: true,
           },
         },
         endpoint: {
           select: {
             url: true,
+            signingSecret: true,
           },
         },
       },
@@ -169,6 +175,9 @@ export async function claimDeliveries(): Promise<ClaimedDelivery[]> {
         eventType: detail.event.eventType,
         payload: detail.event.payload,
         endpointUrl: detail.endpoint.url,
+        eventId: detail.event.id,
+        eventCreatedAt: detail.event.createdAt,
+        signingSecret: detail.endpoint.signingSecret,
       };
     });
   });

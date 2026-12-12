@@ -11,11 +11,13 @@ let baseUrl: string;
 const makeDelivery = (path: string): ClaimedDelivery => ({
   id: "test-delivery",
   claimCount: 1,
+  eventId: "test-event",
   eventType: "test.event",
   payload: { message: "Hello Relaybox" },
+  eventCreatedAt: new Date("2026-12-11T10:00:00.000Z"),
   endpointUrl: `${baseUrl}${path}`,
+  signingSecret: "test-signing-secret",
 });
-
 beforeAll(async () => {
   server = mockReceiver.listen(0);
 
@@ -75,5 +77,14 @@ describe("deliver", () => {
     const result = await deliver(makeDelivery("/drop"));
 
     expect(result.kind).toBe("NETWORK_ERROR");
+  });
+  it("sends a correctly signed webhook to the receiver", async () => {
+    const result = await deliver(makeDelivery("/webhook"));
+
+    expect(result).toEqual({
+      kind: "HTTP_RESPONSE",
+      status: 200,
+      retryAfter: null,
+    });
   });
 });
