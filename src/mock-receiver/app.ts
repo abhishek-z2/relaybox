@@ -2,7 +2,16 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import express, { type Request } from "express";
 
 const app = express();
+let lastReceivedHost: string | undefined;
 
+export function getLastReceivedHost() {
+  return lastReceivedHost;
+}
+
+app.use((req, _res, next) => {
+  lastReceivedHost = req.get("host");
+  next();
+});
 // Capture the exact bytes received before Express parses the JSON.
 type RawBodyRequest = Request & {
   rawBody?: Buffer;
@@ -177,4 +186,7 @@ app.post("/webhook", (req, res) => {
   });
 });
 
+app.post("/redirect", (_req, res) => {
+  res.redirect(302, "/200");
+});
 export default app;

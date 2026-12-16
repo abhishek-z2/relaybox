@@ -1,11 +1,23 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import request from "supertest";
 import { randomBytes } from "node:crypto";
 
 import app from "../app.js";
 import { prisma } from "../lib/prisma.js";
 import { hashApiKey } from "../lib/api-keys.js";
+import { resolveAndValidate } from "../lib/ssrf.js";
 
+vi.mock("../lib/ssrf.js", () => ({
+  resolveAndValidate: vi.fn(),
+}));
 let ownerId: string;
 let rawApiKey: string;
 
@@ -22,8 +34,13 @@ beforeEach(async () => {
       },
     },
   });
-
   ownerId = owner.id;
+
+  vi.mocked(resolveAndValidate).mockReset();
+
+  vi.mocked(resolveAndValidate).mockResolvedValue([
+    { address: "8.8.8.8", family: 4 },
+  ]);
 });
 
 afterEach(async () => {
@@ -302,5 +319,30 @@ describe("DELETE /api/endpoints/:id", () => {
     expect(unchanged?.enabled).toBe(true);
 
     await prisma.owner.delete({ where: { id: otherOwner.id } });
+  });
+  it("validates the endpoint URL before creating an endpoint", async () => {
+    const response = await authenticatedRequest().send({
+      url: "https://example.com/webhooks",
+    });
+
+    expect(response.status).toBe(201);
+
+    expect(resolveAndValidate).toHaveBeenCalledWith(
+      "https://example.com/webhooks",
+    );
+  });
+
+  it("rejects an unsafe destination without creating an endpoint", async () => {
+    vi.mocked(resolveAndValidate).mockRejectedValueOnce(
+      new Error("Non-global destination"),
+    );
+
+    const response = await authenticatedRequest().send({
+      url: "http://127.0.0.1/webhooks",
+    });
+
+    expect(response.status).toBe(400);
+
+    expect(await prisma.endpoint.count({ where: { ownerId } })).toBe(0);
   });
 });

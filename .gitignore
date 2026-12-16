@@ -20,3 +20,6 @@ coverage/
 .DS_Store
 
 /src/generated/prisma
+tests/certs/*.key
+tests/certs/*.crt
+tests/certs/*.srl

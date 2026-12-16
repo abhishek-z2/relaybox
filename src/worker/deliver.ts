@@ -1,5 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { ClaimedDelivery } from "./claim.js";
+import { Agent, fetch } from "undici";
+import { createPinnedLookup, resolveAndValidate } from "../lib/ssrf.js";
 
 const HTTP_TIMEOUT_MS = 10_000;
 
@@ -29,7 +31,16 @@ export async function deliver(
   const signature = createHmac("sha256", delivery.signingSecret)
     .update(`${timestamp}.${rawBody}`)
     .digest("hex");
+
+  let dispatcher: Agent | undefined;
   try {
+    const url = new URL(delivery.endpointUrl);
+    const addresses = await resolveAndValidate(url);
+    dispatcher = new Agent({
+      connect: {
+        lookup: createPinnedLookup(addresses),
+      },
+    });
     const response = await fetch(delivery.endpointUrl, {
       method: "POST",
       headers: {
@@ -41,6 +52,7 @@ export async function deliver(
       body: rawBody,
       signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       redirect: "manual", // by default, fetch follows redirects
+      dispatcher,
     });
 
     return {
@@ -49,9 +61,23 @@ export async function deliver(
       retryAfter: response.headers.get("retry-after"),
     };
   } catch (error) {
+    const cause =
+      error instanceof Error && error.cause instanceof Error
+        ? error.cause.message
+        : undefined;
+
     return {
       kind: "NETWORK_ERROR",
-      error: error instanceof Error ? error.message : String(error),
+      error:
+        error instanceof Error
+          ? cause
+            ? `${error.message}: ${cause}`
+            : error.message
+          : String(error),
     };
+  } finally {
+    if (dispatcher) {
+      await dispatcher.close().catch(() => undefined);
+    }
   }
 }

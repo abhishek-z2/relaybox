@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { Router } from "express";
 import z from "zod";
-
 import { prisma } from "../lib/prisma.js";
 import { requireApiKey } from "../middleware/require-api-key.js";
+import { resolveAndValidate } from "../lib/ssrf.js";
 
 const router = Router();
 
@@ -33,7 +33,15 @@ router.post("/", async (req, res) => {
       error: "Invalid request body",
       details: result.error.issues,
     });
+
     return;
+  }
+  try {
+    await resolveAndValidate(result.data.url);
+  } catch {
+    return res.status(400).json({
+      error: "Endpoint URL could not be safely validated",
+    });
   }
   const signingSecret = randomBytes(32).toString("base64url");
   const endpoint = await prisma.endpoint.create({
