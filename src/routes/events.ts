@@ -122,6 +122,7 @@ router.post("/", async (req, res) => {
 const paginationSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
+  eventType: z.string().trim().min(1).optional(),
 });
 
 router.get("/", async (req, res) => {
@@ -134,22 +135,24 @@ router.get("/", async (req, res) => {
     return;
   }
 
-  const { page, limit } = result.data;
+  const ownerId = req.auth!.ownerId;
+  const { page, limit, eventType } = result.data;
   const skip = (page - 1) * limit;
 
-  const ownerId = req.auth!.ownerId;
+  const where = {
+    ownerId,
+    ...(eventType ? { eventType } : {}),
+  };
 
   const [events, total] = await Promise.all([
     prisma.event.findMany({
-      where: {
-        ownerId,
-      },
+      where,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip,
       take: limit,
     }),
     prisma.event.count({
-      where: { ownerId },
+      where,
     }),
   ]);
   res.json({

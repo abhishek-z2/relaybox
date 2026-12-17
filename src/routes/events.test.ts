@@ -458,4 +458,105 @@ describe("POST /api/events", () => {
       });
     }
   });
+  it("filters events by exact event type", async () => {
+    await prisma.event.createMany({
+      data: [
+        { ownerId, eventType: "order.created", payload: {} },
+        { ownerId, eventType: "order.created", payload: {} },
+        { ownerId, eventType: "order.updated", payload: {} },
+      ],
+    });
+
+    const response = await request(app)
+      .get("/api/events?eventType=order.created")
+      .set("Authorization", `Bearer ${rawApiKey}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.events).toHaveLength(2);
+
+    expect(
+      response.body.events.every(
+        (event: { eventType: string }) => event.eventType === "order.created",
+      ),
+    ).toBe(true);
+
+    expect(response.body.pagination).toEqual({
+      page: 1,
+      limit: 20,
+      total: 2,
+      totalPages: 1,
+    });
+  });
+  it("calculates pagination metadata using filtered events", async () => {
+    await prisma.event.createMany({
+      data: [
+        { ownerId, eventType: "order.created", payload: { index: 1 } },
+        { ownerId, eventType: "order.created", payload: { index: 2 } },
+        { ownerId, eventType: "order.created", payload: { index: 3 } },
+        { ownerId, eventType: "order.updated", payload: { index: 4 } },
+        { ownerId, eventType: "order.updated", payload: { index: 5 } },
+      ],
+    });
+
+    const response = await request(app)
+      .get("/api/events?eventType=order.created&page=1&limit=2")
+      .set("Authorization", `Bearer ${rawApiKey}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.events).toHaveLength(2);
+
+    expect(response.body.pagination).toEqual({
+      page: 1,
+      limit: 2,
+      total: 3,
+      totalPages: 2,
+    });
+
+    expect(
+      response.body.events.every(
+        (event: { eventType: string }) => event.eventType === "order.created",
+      ),
+    ).toBe(true);
+  });
+  it("rejects an empty event type filter", async () => {
+    const response = await request(app)
+      .get("/api/events?eventType=")
+      .set("Authorization", `Bearer ${rawApiKey}`);
+
+    expect(response.status).toBe(400);
+  });
+  it("only returns the authenticated owner's events when filtering", async () => {
+    const otherOwner = await prisma.owner.create({
+      data: {
+        name: "Another Owner",
+        apiKeys: {
+          create: {
+            keyHash: hashApiKey(randomBytes(32).toString("base64url")),
+          },
+        },
+      },
+    });
+
+    try {
+      await prisma.event.createMany({
+        data: [
+          { ownerId, eventType: "order.created", payload: {} },
+          { ownerId: otherOwner.id, eventType: "order.created", payload: {} },
+        ],
+      });
+
+      const response = await request(app)
+        .get("/api/events?eventType=order.created")
+        .set("Authorization", `Bearer ${rawApiKey}`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.events).toHaveLength(1);
+      expect(response.body.events[0].eventType).toBe("order.created");
+      expect(response.body.pagination.total).toBe(1);
+    } finally {
+      await prisma.owner.delete({
+        where: { id: otherOwner.id },
+      });
+    }
+  });
 });
