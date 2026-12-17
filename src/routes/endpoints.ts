@@ -7,8 +7,6 @@ import { resolveAndValidate } from "../lib/ssrf.js";
 
 const router = Router();
 
-router.use(requireApiKey);
-
 function isHttpUrl(value: string): boolean {
   try {
     const protocol = new URL(value).protocol;

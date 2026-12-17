@@ -4,8 +4,6 @@ import { replayDelivery } from "../deliveries/replay.js";
 
 const router = Router();
 
-router.use(requireApiKey);
-
 router.post("/:id/replay", async (req, res) => {
   const result = await replayDelivery(req.params.id, req.auth!.ownerId);
   switch (result.status) {

@@ -6,8 +6,6 @@ import { requireApiKey } from "../middleware/require-api-key.js";
 
 const router = Router();
 
-router.use(requireApiKey);
-
 const createEventSchema = z
   .object({
     eventType: z.string().trim().min(1),

@@ -8,6 +8,8 @@ const app = express();
 
 app.use(express.json());
 
+app.use("/api", requireApiKey);
+
 app.use("/api/endpoints", endpointRouter);
 app.use("/api/events", eventRouter);
 app.use("/api/deliveries", deliveryRouter);
