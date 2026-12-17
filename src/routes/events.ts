@@ -2,7 +2,6 @@ import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { z } from "zod";
-import { requireApiKey } from "../middleware/require-api-key.js";
 
 const router = Router();
 

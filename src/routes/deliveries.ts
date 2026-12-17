@@ -1,5 +1,4 @@
 import { Router } from "express";
-import { requireApiKey } from "../middleware/require-api-key.js";
 import { replayDelivery } from "../deliveries/replay.js";
 
 const router = Router();

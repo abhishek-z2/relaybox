@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import { Router } from "express";
 import z from "zod";
 import { prisma } from "../lib/prisma.js";
-import { requireApiKey } from "../middleware/require-api-key.js";
 import { resolveAndValidate } from "../lib/ssrf.js";
 
 const router = Router();
