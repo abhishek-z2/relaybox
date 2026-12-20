@@ -47,14 +47,14 @@ afterAll(async () => {
 
 describe("API-key authentication", () => {
   it("rejects requests without an API key", async () => {
-    const response = await request(app).get("/protected");
+    const response = await request(app).get("/api/auth/validate");
 
     expect(response.status).toBe(401);
   });
 
   it("rejects malformed authorization headers", async () => {
     const response = await request(app)
-      .get("/protected")
+      .get("/api/auth/validate")
       .set("Authorization", "Basic something");
 
     expect(response.status).toBe(401);
@@ -62,7 +62,7 @@ describe("API-key authentication", () => {
 
   it("rejects unknown API keys", async () => {
     const response = await request(app)
-      .get("/protected")
+      .get("/api/auth/validate")
       .set("Authorization", "Bearer unknown-api-key");
 
     expect(response.status).toBe(401);
@@ -70,7 +70,7 @@ describe("API-key authentication", () => {
 
   it("rejects revoked API keys", async () => {
     const response = await request(app)
-      .get("/protected")
+      .get("/api/auth/validate")
       .set("Authorization", `Bearer ${revokedRawKey}`);
 
     expect(response.status).toBe(401);
@@ -78,7 +78,7 @@ describe("API-key authentication", () => {
 
   it("allows valid API keys and identifies their owner", async () => {
     const response = await request(app)
-      .get("/protected")
+      .get("/api/auth/validate")
       .set("Authorization", `Bearer ${validRawKey}`);
 
     expect(response.status).toBe(200);

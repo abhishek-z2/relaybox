@@ -4,6 +4,7 @@ import endpointRouter from "./routes/endpoints.js";
 import eventRouter from "./routes/events.js";
 import deliveryRouter from "./routes/deliveries.js";
 import { rateLimit } from "./middleware/rate-limit.js";
+import authRouter from "./routes/auth.js";
 
 const app = express();
 
@@ -14,6 +15,7 @@ app.use("/api", requireApiKey, rateLimit);
 app.use("/api/endpoints", endpointRouter);
 app.use("/api/events", eventRouter);
 app.use("/api/deliveries", deliveryRouter);
+app.use("/api/auth", authRouter);
 
 app.get("/health", (_req, res) => {
   res.status(200).json({
@@ -21,7 +23,4 @@ app.get("/health", (_req, res) => {
   });
 });
 
-app.get("/protected", requireApiKey, (req, res) => {
-  res.json({ ownerId: req.auth!.ownerId });
-});
 export default app;
