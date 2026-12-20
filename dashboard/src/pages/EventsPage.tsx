@@ -1,17 +1,20 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { Link } from 'react-router'
-
+import { useState } from 'react'
 import { fetchEvents } from '../api/events'
 
 function EventsPage() {
+	const [page, setPage] = useState(1)
 	const {
 		data,
 		isPending,
 		isError,
 		error,
+		isPlaceholderData,
 	} = useQuery({
-		queryKey: ['events', 1, 20],
-		queryFn: () => fetchEvents(1, 20),
+		queryKey: ['events', page, 20],
+		queryFn: () => fetchEvents(page, 20),
+		placeholderData: keepPreviousData
 	})
 
 	if (isPending) {
@@ -68,6 +71,29 @@ function EventsPage() {
 						))}
 					</tbody>
 				</table>
+				<div className="mt-6 flex items-center justify-between">
+					<button
+						onClick={() => setPage((current) => current - 1)}
+						disabled={page === 1 || isPlaceholderData}
+						className="rounded border px-4 py-2 disabled:opacity-40"
+					>
+						Previous
+					</button>
+
+					<p className="text-sm text-gray-500">
+						Page {data.pagination.page} of {data.pagination.totalPages}
+					</p>
+
+					<button
+						onClick={() => setPage((current) => current + 1)}
+						disabled={
+							page >= data.pagination.totalPages || isPlaceholderData
+						}
+						className="rounded border px-4 py-2 disabled:opacity-40"
+					>
+						Next
+					</button>
+				</div>
 			</div>
 		</div>
 	)
