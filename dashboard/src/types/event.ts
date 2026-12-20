@@ -16,3 +16,19 @@ export type EventsResponse = {
     totalPages: number;
   };
 };
+
+export type EventDetail = Event & {
+  //intersection type
+  deliveries: {
+    id: string;
+    status: "PENDING" | "IN_FLIGHT" | "SUCCEEDED" | "DEAD";
+    retryCount: number;
+    nextAttemptAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }[];
+};
+
+export type EventDetailResponse = {
+  event: EventDetail;
+};
