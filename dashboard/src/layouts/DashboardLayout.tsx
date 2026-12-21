@@ -29,8 +29,8 @@ function DashboardLayout() {
 		if (error instanceof ApiError && error.status === 401) {
 			sessionStorage.removeItem('relaybox_api_key')
 			setApiKey('')
+			setAuthError('Invalid API key. Please check your credentials and try again.')
 		}
-		setAuthError('Invalid API key. Please check your credentials and try again.')
 	}, [error])
 
 	function handleKeySubmit(key: string) {
