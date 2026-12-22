@@ -14,6 +14,7 @@ import {
 	TableRow,
 } from '@/components/ui/table'
 import { AlertCircle, ArrowLeft, ArrowUpRight, Loader2 } from 'lucide-react'
+import { JsonViewer } from '@/components/ui/json-viewer'
 
 function statusVariant(status: string) {
 	switch (status) {
@@ -117,9 +118,7 @@ function EventDetailPage() {
 						<CardDescription>Raw event payload as received.</CardDescription>
 					</CardHeader>
 					<CardContent className="p-0">
-						<pre className="overflow-x-auto bg-surface-lowest p-4 font-mono text-[12px] leading-5 text-foreground">
-							{JSON.stringify(event.payload, null, 2)}
-						</pre>
+						<JsonViewer value={event.payload} />
 					</CardContent>
 				</Card>
 			</div>
