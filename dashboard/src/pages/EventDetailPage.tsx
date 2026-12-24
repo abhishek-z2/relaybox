@@ -106,8 +106,7 @@ function EventDetailPage() {
 					<CardContent className="space-y-4">
 						<Meta label="Event ID" value={event.id} mono />
 						<Meta label="Event type" value={event.eventType} mono />
-						<Meta label="Created at" value={formatDateTime(event.createdAt)} mono />
-						<Meta label="Relative" value={formatRelative(event.createdAt)} />
+						<Meta label="Created at" value={formatDateTime(event.createdAt)} hint={formatRelative(event.createdAt)} mono />
 						<Meta label="Idempotency key" value={event.idempotencyKey ?? 'Not provided'} mono={Boolean(event.idempotencyKey)} />
 					</CardContent>
 				</Card>
@@ -195,12 +194,13 @@ function EventDetailPage() {
 	)
 }
 
-function Meta({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function Meta({ label, value, hint, mono }: { label: string; value: string; hint?: string; mono?: boolean }) {
 	return (
 		<div>
 			<dt className="text-[11px] font-medium tracking-[0.02em] text-muted-foreground uppercase">{label}</dt>
 			<dd className={mono ? 'mt-1 break-all font-mono text-[12px] text-foreground' : 'mt-1 text-[13px] text-foreground'}>
 				{value}
+				{hint ? <span className="ml-1.5 text-muted-foreground">({hint})</span> : null}
 			</dd>
 		</div>
 	)
