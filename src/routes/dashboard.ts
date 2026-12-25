@@ -48,6 +48,79 @@ router.get("/overview", async (req, res) => {
       where: eventWhere,
     }),
   ]);
+  const deliveryGroups = await prisma.delivery.groupBy({
+    by: ["status"],
+    where: {
+      createdAt: {
+        gte: since,
+      },
+      event: {
+        is: {
+          ownerId,
+        },
+      },
+      endpoint: {
+        is: {
+          ownerId,
+        },
+      },
+    },
+    _count: {
+      _all: true,
+    },
+  });
+
+  const deliveryCounts = {
+    PENDING: 0,
+    IN_FLIGHT: 0,
+    SUCCEEDED: 0,
+    DEAD: 0,
+  };
+  const terminal = deliveryCounts.SUCCEEDED + deliveryCounts.DEAD;
+
+  const successRate =
+    terminal === 0 ? null : (deliveryCounts.SUCCEEDED / terminal) * 100;
+
+  for (const group of deliveryGroups) {
+    deliveryCounts[group.status] = group._count._all;
+  }
+
+  const liveQueueGroups = await prisma.delivery.groupBy({
+    by: ["status"],
+    where: {
+      status: {
+        in: ["PENDING", "IN_FLIGHT"],
+      },
+      event: {
+        is: {
+          ownerId,
+        },
+      },
+      endpoint: {
+        is: {
+          ownerId,
+        },
+      },
+    },
+    _count: {
+      _all: true,
+    },
+  });
+
+  const queue = {
+    pending: 0,
+    inFlight: 0,
+  };
+
+  for (const group of liveQueueGroups) {
+    if (group.status === "PENDING") {
+      queue.pending = group._count._all;
+    }
+
+    if (group.status === "IN_FLIGHT") {
+      queue.inFlight = group._count._all;
+    }
+  }
 
   res.json({
     window,
@@ -56,7 +129,14 @@ router.get("/overview", async (req, res) => {
         ingested,
         eventTypes: eventTypes.length,
       },
+      deliveries: {
+        successRate,
+        succeeded: deliveryCounts.SUCCEEDED,
+        dead: deliveryCounts.DEAD,
+        terminal,
+      },
     },
+    queue,
   });
 });
 
