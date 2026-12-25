@@ -198,6 +198,61 @@ router.get("/overview", async (req, res) => {
     };
   });
 
+  const recentEvents = await prisma.event.findMany({
+    where: {
+      ownerId,
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 5,
+    select: {
+      id: true,
+      eventType: true,
+      createdAt: true,
+      deliveries: {
+        select: {
+          status: true,
+        },
+      },
+    },
+  });
+
+  const recentEventsData = recentEvents.map((event) => {
+    const deliverySummary = {
+      total: event.deliveries.length,
+      pending: 0,
+      inFlight: 0,
+      succeeded: 0,
+      dead: 0,
+    };
+
+    for (const delivery of event.deliveries) {
+      switch (delivery.status) {
+        case "PENDING":
+          deliverySummary.pending++;
+          break;
+
+        case "IN_FLIGHT":
+          deliverySummary.inFlight++;
+          break;
+
+        case "SUCCEEDED":
+          deliverySummary.succeeded++;
+          break;
+
+        case "DEAD":
+          deliverySummary.dead++;
+          break;
+      }
+    }
+
+    return {
+      id: event.id,
+      eventType: event.eventType,
+      createdAt: event.createdAt,
+      deliverySummary,
+    };
+  });
+
   res.json({
     window,
     metrics: {
@@ -214,6 +269,7 @@ router.get("/overview", async (req, res) => {
     },
     queue,
     attentionRequired: attentionRequiredData,
+    recentEvents: recentEventsData,
   });
 });
 
