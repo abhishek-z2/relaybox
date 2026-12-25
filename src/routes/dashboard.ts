@@ -126,6 +126,78 @@ router.get("/overview", async (req, res) => {
     }
   }
 
+  const attentionRequired = await prisma.delivery.findMany({
+    where: {
+      status: "DEAD",
+      event: {
+        is: {
+          ownerId,
+        },
+      },
+      endpoint: {
+        is: {
+          ownerId,
+        },
+      },
+    },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: 5,
+    select: {
+      id: true,
+      createdAt: true,
+
+      event: {
+        select: {
+          id: true,
+          eventType: true,
+        },
+      },
+
+      endpoint: {
+        select: {
+          id: true,
+          url: true,
+        },
+      },
+
+      _count: {
+        select: {
+          deliveryAttempts: true,
+        },
+      },
+
+      deliveryAttempts: {
+        orderBy: {
+          createdAt: "desc",
+        },
+        take: 1,
+        select: {
+          httpStatus: true,
+          error: true,
+          outcome: true,
+        },
+      },
+    },
+  });
+
+  const attentionRequiredData = attentionRequired.map((delivery) => {
+    const latestAttempt = delivery.deliveryAttempts[0];
+
+    return {
+      deliveryId: delivery.id,
+      eventId: delivery.event.id,
+      eventType: delivery.event.eventType,
+      endpointId: delivery.endpoint.id,
+      endpointUrl: delivery.endpoint.url,
+      failure: {
+        httpStatus: latestAttempt?.httpStatus ?? null,
+        error: latestAttempt?.error ?? null,
+      },
+      attemptCount: delivery._count.deliveryAttempts,
+      createdAt: delivery.createdAt,
+    };
+  });
+
   res.json({
     window,
     metrics: {
@@ -141,6 +213,7 @@ router.get("/overview", async (req, res) => {
       },
     },
     queue,
+    attentionRequired: attentionRequiredData,
   });
 });
 
