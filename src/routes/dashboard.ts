@@ -76,20 +76,20 @@ router.get("/overview", async (req, res) => {
     SUCCEEDED: 0,
     DEAD: 0,
   };
+
+  for (const group of deliveryGroups) {
+    deliveryCounts[group.status] = group._count._all;
+  }
   const terminal = deliveryCounts.SUCCEEDED + deliveryCounts.DEAD;
 
   const successRate =
     terminal === 0 ? null : (deliveryCounts.SUCCEEDED / terminal) * 100;
 
-  for (const group of deliveryGroups) {
-    deliveryCounts[group.status] = group._count._all;
-  }
-
   const liveQueueGroups = await prisma.delivery.groupBy({
     by: ["status"],
     where: {
       status: {
-        in: ["PENDING", "IN_FLIGHT"],
+        in: ["PENDING", "IN_FLIGHT", "DEAD"],
       },
       event: {
         is: {
@@ -110,6 +110,7 @@ router.get("/overview", async (req, res) => {
   const queue = {
     pending: 0,
     inFlight: 0,
+    dead: 0,
   };
 
   for (const group of liveQueueGroups) {
@@ -119,6 +120,9 @@ router.get("/overview", async (req, res) => {
 
     if (group.status === "IN_FLIGHT") {
       queue.inFlight = group._count._all;
+    }
+    if (group.status === "DEAD") {
+      queue.dead = group._count._all;
     }
   }
 
