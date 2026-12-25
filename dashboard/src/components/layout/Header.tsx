@@ -7,7 +7,13 @@ function Header() {
 	const { theme, toggleTheme } = useTheme()
 	const location = useLocation()
 
-	const section = location.pathname.startsWith('/events') ? 'Events' : 'Dashboard'
+	const section = location.pathname.startsWith('/overview')
+		? 'Overview'
+		: location.pathname.startsWith('/events')
+			? 'Events'
+			: location.pathname.startsWith('/deliveries')
+				? 'Deliveries'
+				: 'Dashboard'
 
 	return (
 		<header className="flex h-14 items-center justify-between border-b border-border bg-surface px-6">

@@ -3,7 +3,7 @@ import { Activity, Boxes, Inbox, Send, Settings, KeyRound } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const monitoring = [
-	{ label: 'Overview', icon: Activity, to: null, disabled: true },
+	{ label: 'Overview', icon: Activity, to: '/overview', disabled: false },
 	{ label: 'Events', icon: Inbox, to: '/events', disabled: false },
 	{ label: 'Deliveries', icon: Send, to: null, disabled: true, badge: '0' },
 	{ label: 'Endpoints', icon: Boxes, to: null, disabled: true },
