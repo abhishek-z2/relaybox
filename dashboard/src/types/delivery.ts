@@ -31,3 +31,29 @@ export type Delivery = {
 export type DeliveryDetailResponse = {
   delivery: Delivery;
 };
+
+export type DeliveryListItem = {
+  id: string;
+  status: DeliveryStatus;
+  event: {
+    id: string;
+    eventType: string;
+  };
+  endpoint: {
+    id: string;
+    url: string;
+  };
+  attemptCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DeliveriesResponse = {
+  deliveries: DeliveryListItem[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+};

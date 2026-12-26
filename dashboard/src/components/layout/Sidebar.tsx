@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 const monitoring = [
 	{ label: 'Overview', icon: Activity, to: '/overview', disabled: false },
 	{ label: 'Events', icon: Inbox, to: '/events', disabled: false },
-	{ label: 'Deliveries', icon: Send, to: null, disabled: true, badge: '0' },
+	{ label: 'Deliveries', icon: Send, to: '/deliveries', disabled: false },
 	{ label: 'Endpoints', icon: Boxes, to: null, disabled: true },
 ]
 
@@ -50,11 +50,6 @@ function Sidebar() {
 									>
 										<Icon className="size-4" />
 										<span className="flex-1">{item.label}</span>
-										{item.badge ? (
-											<span className="rounded bg-surface-high px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-												{item.badge}
-											</span>
-										) : null}
 									</div>
 								)
 							}
