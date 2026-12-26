@@ -1,8 +1,16 @@
 import { Router } from "express";
 import { replayDelivery } from "../deliveries/replay.js";
 import { prisma } from "../lib/prisma.js";
+import { z } from "zod";
 
 const router = Router();
+
+const deliveryListSchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(25),
+  status: z.enum(["PENDING", "IN_FLIGHT", "SUCCEEDED", "DEAD"]).optional(),
+  endpointId: z.string().trim().min(1).optional(),
+});
 
 router.get("/:id", async (req, res) => {
   const delivery = await prisma.delivery.findFirst({
@@ -50,4 +58,87 @@ router.post("/:id/replay", async (req, res) => {
   }
 });
 
+router.get("/", async (req, res) => {
+  const result = deliveryListSchema.safeParse(req.query);
+
+  if (!result.success) {
+    res.status(400).json({
+      error: "Invalid delivery query parameters",
+      details: result.error.issues,
+    });
+    return;
+  }
+
+  const ownerId = req.auth!.ownerId;
+  const { page, limit, status, endpointId } = result.data;
+  const skip = (page - 1) * limit;
+
+  const where = {
+    status,
+    endpointId,
+    event: {
+      is: {
+        ownerId,
+      },
+    },
+    endpoint: {
+      is: {
+        ownerId,
+      },
+    },
+  };
+
+  const [deliveries, total] = await Promise.all([
+    prisma.delivery.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip,
+      take: limit,
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+
+        event: {
+          select: {
+            id: true,
+            eventType: true,
+          },
+        },
+
+        endpoint: {
+          select: {
+            id: true,
+            url: true,
+          },
+        },
+
+        _count: {
+          select: {
+            deliveryAttempts: true,
+          },
+        },
+      },
+    }),
+
+    prisma.delivery.count({
+      where,
+    }),
+  ]);
+
+  res.json({
+    deliveries: deliveries.map(({ _count, ...delivery }) => ({
+      ...delivery,
+      attemptCount: _count.deliveryAttempts,
+    })),
+
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  });
+});
 export default router;
