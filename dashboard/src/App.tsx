@@ -5,6 +5,7 @@ import EventsPage from './pages/EventsPage'
 import EventDetailPage from './pages/EventDetailPage'
 import DeliveriesPage from './pages/DeliveriesPage'
 import DeliveryDetailPage from './pages/DeliveryDetailPage'
+import EndpointsPage from './pages/EndpointsPage'
 
 function App() {
 	return (
@@ -16,6 +17,7 @@ function App() {
 				<Route path="events/:eventId" element={<EventDetailPage />} />
 				<Route path="deliveries" element={<DeliveriesPage />} />
 				<Route path="deliveries/:deliveryId" element={<DeliveryDetailPage />} />
+				<Route path="endpoints" element={<EndpointsPage />} />
 			</Route>
 		</Routes>
 	)

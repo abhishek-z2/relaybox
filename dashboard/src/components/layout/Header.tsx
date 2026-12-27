@@ -13,7 +13,9 @@ function Header() {
 			? 'Events'
 			: location.pathname.startsWith('/deliveries')
 				? 'Deliveries'
-				: 'Dashboard'
+				: location.pathname.startsWith('/endpoints')
+					? 'Endpoints'
+					: 'Dashboard'
 
 	return (
 		<header className="flex h-14 items-center justify-between border-b border-border bg-surface px-6">

@@ -8,3 +8,7 @@ export type Endpoint = {
 export type EndpointsResponse = {
   endpoints: Endpoint[];
 };
+
+export type CreateEndpointResponse = Endpoint & {
+  signingSecret: string;
+};

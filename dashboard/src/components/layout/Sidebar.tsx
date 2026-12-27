@@ -6,7 +6,7 @@ const monitoring = [
 	{ label: 'Overview', icon: Activity, to: '/overview', disabled: false },
 	{ label: 'Events', icon: Inbox, to: '/events', disabled: false },
 	{ label: 'Deliveries', icon: Send, to: '/deliveries', disabled: false },
-	{ label: 'Endpoints', icon: Boxes, to: null, disabled: true },
+	{ label: 'Endpoints', icon: Boxes, to: '/endpoints', disabled: false },
 ]
 
 function Sidebar() {
