@@ -2,6 +2,10 @@ import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { z } from "zod";
+import { requireApiKey } from "../middleware/require-api-key.js";
+import { rateLimit } from "../middleware/rate-limit.js";
+import { requireSession } from "../middleware/require-session.js";
+import { requireWorkspace } from "../middleware/require-workspace.js";
 
 const router = Router();
 
@@ -14,7 +18,7 @@ const createEventSchema = z
 
 const idempotencyKeySchema = z.string().trim().min(1).optional();
 
-router.post("/", async (req, res) => {
+router.post("/", requireApiKey, rateLimit, async (req, res) => {
   const bodyResult = createEventSchema.safeParse(req.body);
 
   if (!bodyResult.success) {
@@ -125,7 +129,7 @@ const paginationSchema = z.object({
   eventType: z.string().trim().min(1).optional(),
 });
 
-router.get("/", async (req, res) => {
+router.get("/", requireSession, requireWorkspace, async (req, res) => {
   const result = paginationSchema.safeParse(req.query);
   if (!result.success) {
     res.status(400).json({
@@ -135,7 +139,7 @@ router.get("/", async (req, res) => {
     return;
   }
 
-  const ownerId = req.auth!.ownerId;
+  const ownerId = req.workspace!.id;
   const { page, limit, eventType } = result.data;
   const skip = (page - 1) * limit;
 
@@ -166,12 +170,12 @@ router.get("/", async (req, res) => {
   });
 });
 
-router.get("/:id", async (req, res) => {
-  const ownerId = req.auth!.ownerId;
+router.get("/:id", requireSession, requireWorkspace, async (req, res) => {
+  const ownerId = req.workspace!.id;
   const event = await prisma.event.findFirst({
     where: {
       ownerId,
-      id: req.params.id,
+      id: Array.isArray(req.params.id) ? req.params.id[0] : req.params.id,
     },
     include: {
       //include is additive.  in addition to the scalar objects from the top level model (Event)

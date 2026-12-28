@@ -12,29 +12,49 @@ import { randomBytes } from "node:crypto";
 
 import app from "../app.js";
 import { prisma } from "../lib/prisma.js";
-import { hashApiKey } from "../lib/api-keys.js";
 import { resolveAndValidate } from "../lib/ssrf.js";
 
 vi.mock("../lib/ssrf.js", () => ({
   resolveAndValidate: vi.fn(),
 }));
+
 let ownerId: string;
-let rawApiKey: string;
+let userId: string;
+let sessionAgent: ReturnType<typeof request.agent>;
 
 beforeEach(async () => {
-  rawApiKey = randomBytes(32).toString("base64url");
-
   const owner = await prisma.owner.create({
     data: {
       name: "Endpoint Test Owner",
-      apiKeys: {
-        create: {
-          keyHash: hashApiKey(rawApiKey),
-        },
-      },
     },
   });
+
   ownerId = owner.id;
+
+  // Create a real Better Auth session.
+  sessionAgent = request.agent(app);
+
+  const signupResponse = await sessionAgent
+    .post("/api/auth/sign-up/email")
+    .set("Origin", "http://localhost:5173")
+    .send({
+      name: "Endpoint Test User",
+      email: `endpoint-test-${randomBytes(8).toString("hex")}@example.com`,
+      password: "Test-password-123!",
+    });
+
+  expect(signupResponse.status).toBe(200);
+
+  userId = signupResponse.body.user.id;
+
+  // Authorize the user for this workspace.
+  await prisma.membership.create({
+    data: {
+      userId,
+      ownerId,
+      role: "OWNER",
+    },
+  });
 
   vi.mocked(resolveAndValidate).mockReset();
 
@@ -49,6 +69,12 @@ afterEach(async () => {
       where: { id: ownerId },
     });
   }
+
+  if (userId) {
+    await prisma.user.delete({
+      where: { id: userId },
+    });
+  }
 });
 
 afterAll(async () => {
@@ -56,13 +82,11 @@ afterAll(async () => {
 });
 
 function authenticatedRequest() {
-  return request(app)
-    .post("/api/endpoints")
-    .set("Authorization", `Bearer ${rawApiKey}`);
+  return sessionAgent.post("/api/endpoints").set("X-Workspace-Id", ownerId);
 }
 
 describe("POST /api/endpoints", () => {
-  it("creates an endpoint for the authenticated owner", async () => {
+  it("creates an endpoint for the authenticated workspace", async () => {
     const response = await authenticatedRequest().send({
       url: "https://example.com/webhooks",
     });
@@ -120,7 +144,7 @@ describe("POST /api/endpoints", () => {
 });
 
 describe("GET /api/endpoints", () => {
-  it("lists only endpoints belonging to the authenticated owner", async () => {
+  it("lists only endpoints belonging to the authenticated workspace", async () => {
     await prisma.endpoint.create({
       data: {
         ownerId,
@@ -137,9 +161,9 @@ describe("GET /api/endpoints", () => {
       },
     });
 
-    const response = await request(app)
+    const response = await sessionAgent
       .get("/api/endpoints")
-      .set("Authorization", `Bearer ${rawApiKey}`);
+      .set("X-Workspace-Id", ownerId);
 
     expect(response.status).toBe(200);
     expect(response.body.endpoints).toHaveLength(2);
@@ -150,37 +174,40 @@ describe("GET /api/endpoints", () => {
     }
   });
 
-  it("returns an empty list when the owner has no endpoints", async () => {
-    const response = await request(app)
+  it("returns an empty list when the workspace has no endpoints", async () => {
+    const response = await sessionAgent
       .get("/api/endpoints")
-      .set("Authorization", `Bearer ${rawApiKey}`);
+      .set("X-Workspace-Id", ownerId);
 
     expect(response.status).toBe(200);
     expect(response.body.endpoints).toEqual([]);
   });
-  it("does not list endpoints belonging to another owner", async () => {
+
+  it("does not list endpoints belonging to another workspace", async () => {
     const otherOwner = await prisma.owner.create({
       data: { name: "Another Owner" },
     });
 
-    await prisma.endpoint.create({
-      data: {
-        ownerId: otherOwner.id,
-        url: "https://example.com/other",
-        signingSecret: randomBytes(32).toString("base64url"),
-      },
-    });
+    try {
+      await prisma.endpoint.create({
+        data: {
+          ownerId: otherOwner.id,
+          url: "https://example.com/other",
+          signingSecret: randomBytes(32).toString("base64url"),
+        },
+      });
 
-    const response = await request(app)
-      .get("/api/endpoints")
-      .set("Authorization", `Bearer ${rawApiKey}`);
+      const response = await sessionAgent
+        .get("/api/endpoints")
+        .set("X-Workspace-Id", ownerId);
 
-    expect(response.status).toBe(200);
-    expect(response.body.endpoints).toHaveLength(0);
-
-    await prisma.owner.delete({
-      where: { id: otherOwner.id },
-    });
+      expect(response.status).toBe(200);
+      expect(response.body.endpoints).toHaveLength(0);
+    } finally {
+      await prisma.owner.delete({
+        where: { id: otherOwner.id },
+      });
+    }
   });
 
   it("returns disabled endpoints with enabled set to false", async () => {
@@ -193,9 +220,9 @@ describe("GET /api/endpoints", () => {
       },
     });
 
-    const response = await request(app)
+    const response = await sessionAgent
       .get("/api/endpoints")
-      .set("Authorization", `Bearer ${rawApiKey}`);
+      .set("X-Workspace-Id", ownerId);
 
     const returnedEndpoint = response.body.endpoints.find(
       (item: { id: string }) => item.id === endpoint.id,
@@ -205,6 +232,7 @@ describe("GET /api/endpoints", () => {
     expect(returnedEndpoint.enabled).toBe(false);
   });
 });
+
 describe("PATCH /api/endpoints/:id", () => {
   it("updates the enabled state of an owned endpoint", async () => {
     const endpoint = await prisma.endpoint.create({
@@ -215,9 +243,9 @@ describe("PATCH /api/endpoints/:id", () => {
       },
     });
 
-    const response = await request(app)
+    const response = await sessionAgent
       .patch(`/api/endpoints/${endpoint.id}`)
-      .set("Authorization", `Bearer ${rawApiKey}`)
+      .set("X-Workspace-Id", ownerId)
       .send({ enabled: false });
 
     expect(response.status).toBe(200);
@@ -230,39 +258,41 @@ describe("PATCH /api/endpoints/:id", () => {
     expect(updated?.enabled).toBe(false);
   });
 
-  it("returns 404 when the endpoint belongs to another owner", async () => {
+  it("returns 404 when the endpoint belongs to another workspace", async () => {
     const otherOwner = await prisma.owner.create({
       data: { name: "Another Owner" },
     });
 
-    const endpoint = await prisma.endpoint.create({
-      data: {
-        ownerId: otherOwner.id,
-        url: "https://example.com/other",
-        signingSecret: randomBytes(32).toString("base64url"),
-      },
-    });
+    try {
+      const endpoint = await prisma.endpoint.create({
+        data: {
+          ownerId: otherOwner.id,
+          url: "https://example.com/other",
+          signingSecret: randomBytes(32).toString("base64url"),
+        },
+      });
 
-    const response = await request(app)
-      .patch(`/api/endpoints/${endpoint.id}`)
-      .set("Authorization", `Bearer ${rawApiKey}`)
-      .send({ enabled: false });
+      const response = await sessionAgent
+        .patch(`/api/endpoints/${endpoint.id}`)
+        .set("X-Workspace-Id", ownerId)
+        .send({ enabled: false });
 
-    expect(response.status).toBe(404);
+      expect(response.status).toBe(404);
 
-    const unchanged = await prisma.endpoint.findUnique({
-      where: { id: endpoint.id },
-    });
+      const unchanged = await prisma.endpoint.findUnique({
+        where: { id: endpoint.id },
+      });
 
-    expect(unchanged?.enabled).toBe(true);
-
-    await prisma.owner.delete({ where: { id: otherOwner.id } });
+      expect(unchanged?.enabled).toBe(true);
+    } finally {
+      await prisma.owner.delete({ where: { id: otherOwner.id } });
+    }
   });
 
   it("rejects an invalid enabled value", async () => {
-    const response = await request(app)
+    const response = await sessionAgent
       .patch("/api/endpoints/some-id")
-      .set("Authorization", `Bearer ${rawApiKey}`)
+      .set("X-Workspace-Id", ownerId)
       .send({ enabled: "false" });
 
     expect(response.status).toBe(400);
@@ -279,9 +309,9 @@ describe("DELETE /api/endpoints/:id", () => {
       },
     });
 
-    const response = await request(app)
+    const response = await sessionAgent
       .delete(`/api/endpoints/${endpoint.id}`)
-      .set("Authorization", `Bearer ${rawApiKey}`);
+      .set("X-Workspace-Id", ownerId);
 
     expect(response.status).toBe(204);
 
@@ -293,33 +323,36 @@ describe("DELETE /api/endpoints/:id", () => {
     expect(deleted?.enabled).toBe(false);
   });
 
-  it("returns 404 when the endpoint belongs to another owner", async () => {
+  it("returns 404 when the endpoint belongs to another workspace", async () => {
     const otherOwner = await prisma.owner.create({
       data: { name: "Another Owner" },
     });
 
-    const endpoint = await prisma.endpoint.create({
-      data: {
-        ownerId: otherOwner.id,
-        url: "https://example.com/other",
-        signingSecret: randomBytes(32).toString("base64url"),
-      },
-    });
+    try {
+      const endpoint = await prisma.endpoint.create({
+        data: {
+          ownerId: otherOwner.id,
+          url: "https://example.com/other",
+          signingSecret: randomBytes(32).toString("base64url"),
+        },
+      });
 
-    const response = await request(app)
-      .delete(`/api/endpoints/${endpoint.id}`)
-      .set("Authorization", `Bearer ${rawApiKey}`);
+      const response = await sessionAgent
+        .delete(`/api/endpoints/${endpoint.id}`)
+        .set("X-Workspace-Id", ownerId);
 
-    expect(response.status).toBe(404);
+      expect(response.status).toBe(404);
 
-    const unchanged = await prisma.endpoint.findUnique({
-      where: { id: endpoint.id },
-    });
+      const unchanged = await prisma.endpoint.findUnique({
+        where: { id: endpoint.id },
+      });
 
-    expect(unchanged?.enabled).toBe(true);
-
-    await prisma.owner.delete({ where: { id: otherOwner.id } });
+      expect(unchanged?.enabled).toBe(true);
+    } finally {
+      await prisma.owner.delete({ where: { id: otherOwner.id } });
+    }
   });
+
   it("validates the endpoint URL before creating an endpoint", async () => {
     const response = await authenticatedRequest().send({
       url: "https://example.com/webhooks",

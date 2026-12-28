@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
+import { requireSession } from "../middleware/require-session.js";
+import { requireWorkspace } from "../middleware/require-workspace.js";
 
 const router = Router();
 
@@ -15,7 +17,7 @@ const windowDurationMs = {
   "30d": 30 * 24 * 60 * 60 * 1000,
 };
 
-router.get("/overview", async (req, res) => {
+router.get("/overview", requireSession, requireWorkspace, async (req, res) => {
   const result = overviewQuerySchema.safeParse(req.query);
 
   if (!result.success) {
@@ -30,7 +32,8 @@ router.get("/overview", async (req, res) => {
   const now = new Date();
   const since = new Date(now.getTime() - windowDurationMs[window]);
 
-  const ownerId = req.auth!.ownerId;
+  // Workspace ownership comes from the validated membership.
+  const ownerId = req.workspace!.id;
 
   const eventWhere = {
     ownerId,
@@ -38,6 +41,7 @@ router.get("/overview", async (req, res) => {
       gte: since,
     },
   };
+
   const [ingested, eventTypes] = await Promise.all([
     prisma.event.count({
       where: eventWhere,
@@ -48,6 +52,7 @@ router.get("/overview", async (req, res) => {
       where: eventWhere,
     }),
   ]);
+
   const deliveryGroups = await prisma.delivery.groupBy({
     by: ["status"],
     where: {
@@ -80,6 +85,7 @@ router.get("/overview", async (req, res) => {
   for (const group of deliveryGroups) {
     deliveryCounts[group.status] = group._count._all;
   }
+
   const terminal = deliveryCounts.SUCCEEDED + deliveryCounts.DEAD;
 
   const successRate =
@@ -121,6 +127,7 @@ router.get("/overview", async (req, res) => {
     if (group.status === "IN_FLIGHT") {
       queue.inFlight = group._count._all;
     }
+
     if (group.status === "DEAD") {
       queue.dead = group._count._all;
     }

@@ -46,42 +46,53 @@ afterAll(async () => {
 });
 
 describe("API-key authentication", () => {
+  const eventPayload = {
+    eventType: "test.event",
+    payload: {
+      message: "Authentication test",
+    },
+  };
+
   it("rejects requests without an API key", async () => {
-    const response = await request(app).get("/api/auth/validate");
+    const response = await request(app).post("/api/events").send(eventPayload);
 
     expect(response.status).toBe(401);
   });
 
   it("rejects malformed authorization headers", async () => {
     const response = await request(app)
-      .get("/api/auth/validate")
-      .set("Authorization", "Basic something");
+      .post("/api/events")
+      .set("Authorization", "Basic something")
+      .send(eventPayload);
 
     expect(response.status).toBe(401);
   });
 
   it("rejects unknown API keys", async () => {
     const response = await request(app)
-      .get("/api/auth/validate")
-      .set("Authorization", "Bearer unknown-api-key");
+      .post("/api/events")
+      .set("Authorization", "Bearer unknown-api-key")
+      .send(eventPayload);
 
     expect(response.status).toBe(401);
   });
 
   it("rejects revoked API keys", async () => {
     const response = await request(app)
-      .get("/api/auth/validate")
-      .set("Authorization", `Bearer ${revokedRawKey}`);
+      .post("/api/events")
+      .set("Authorization", `Bearer ${revokedRawKey}`)
+      .send(eventPayload);
 
     expect(response.status).toBe(401);
   });
 
-  it("allows valid API keys and identifies their owner", async () => {
+  it("allows valid API keys to authenticate event ingestion", async () => {
     const response = await request(app)
-      .get("/api/auth/validate")
-      .set("Authorization", `Bearer ${validRawKey}`);
+      .post("/api/events")
+      .set("Authorization", `Bearer ${validRawKey}`)
+      .send(eventPayload);
 
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({ ownerId });
+    console.log("Response:", response.status, response.body);
+    expect(response.status).toBe(202);
   });
 });

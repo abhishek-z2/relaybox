@@ -3,6 +3,8 @@ import { Router } from "express";
 import z from "zod";
 import { prisma } from "../lib/prisma.js";
 import { resolveAndValidate } from "../lib/ssrf.js";
+import { requireSession } from "../middleware/require-session.js";
+import { requireWorkspace } from "../middleware/require-workspace.js";
 
 const router = Router();
 
@@ -23,7 +25,7 @@ const createEndpointSchema = z
   })
   .strict();
 
-router.post("/", async (req, res) => {
+router.post("/", requireSession, requireWorkspace, async (req, res) => {
   const result = createEndpointSchema.safeParse(req.body);
   if (!result.success) {
     res.status(400).json({
@@ -45,7 +47,7 @@ router.post("/", async (req, res) => {
     data: {
       url: result.data.url,
       signingSecret,
-      ownerId: req.auth!.ownerId,
+      ownerId: req.workspace!.id,
     },
     select: {
       id: true,
@@ -60,10 +62,10 @@ router.post("/", async (req, res) => {
   });
 });
 
-router.get("/", async (req, res) => {
+router.get("/", requireSession, requireWorkspace, async (req, res) => {
   const endpoints = await prisma.endpoint.findMany({
     where: {
-      ownerId: req.auth!.ownerId,
+      ownerId: req.workspace!.id,
     },
     select: {
       id: true,
@@ -84,7 +86,7 @@ const updateEndpointSchema = z
   })
   .strict();
 
-router.patch("/:id", async (req, res) => {
+router.patch("/:id", requireSession, requireWorkspace, async (req, res) => {
   const result = updateEndpointSchema.safeParse(req.body);
   if (!result.success) {
     res.status(400).json({
@@ -93,11 +95,17 @@ router.patch("/:id", async (req, res) => {
     });
     return;
   }
+  const endpointId = req.params.id;
+
+  if (typeof endpointId !== "string") {
+    res.status(400).json({ error: "Invalid endpoint ID" });
+    return;
+  }
   const endpoint = await prisma.endpoint.updateMany({
     // updateMany cause normal 'update' can have only a single id
     where: {
-      id: req.params.id,
-      ownerId: req.auth!.ownerId,
+      id: endpointId,
+      ownerId: req.workspace!.id,
     },
     data: {
       enabled: result.data.enabled,
@@ -110,8 +118,8 @@ router.patch("/:id", async (req, res) => {
   }
   const updatedEndpoint = await prisma.endpoint.findFirst({
     where: {
-      id: req.params.id,
-      ownerId: req.auth!.ownerId,
+      id: endpointId,
+      ownerId: req.workspace!.id,
     },
     select: {
       id: true,
@@ -123,11 +131,17 @@ router.patch("/:id", async (req, res) => {
   res.json(updatedEndpoint);
 });
 
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", requireSession, requireWorkspace, async (req, res) => {
+  const endpointId = req.params.id;
+
+  if (typeof endpointId !== "string") {
+    res.status(400).json({ error: "Invalid endpoint ID" });
+    return;
+  }
   const result = await prisma.endpoint.updateMany({
     where: {
-      id: req.params.id,
-      ownerId: req.auth!.ownerId,
+      id: endpointId,
+      ownerId: req.workspace!.id,
     },
     data: {
       enabled: false,

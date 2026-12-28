@@ -4,24 +4,16 @@ import { randomBytes } from "node:crypto";
 
 import app from "../app.js";
 import { prisma } from "../lib/prisma.js";
-import { hashApiKey } from "../lib/api-keys.js";
 
 let ownerId: string;
-let rawApiKey: string;
 let endpointId: string;
-let otherOwnerId: string | undefined;
+let userId: string;
+let sessionAgent: ReturnType<typeof request.agent>;
 
 beforeEach(async () => {
-  rawApiKey = randomBytes(32).toString("base64url");
-
   const owner = await prisma.owner.create({
     data: {
       name: "Delivery Replay Test Owner",
-      apiKeys: {
-        create: {
-          keyHash: hashApiKey(rawApiKey),
-        },
-      },
       endpoints: {
         create: {
           url: "https://example.com/webhook",
@@ -36,6 +28,29 @@ beforeEach(async () => {
 
   ownerId = owner.id;
   endpointId = owner.endpoints[0].id;
+
+  sessionAgent = request.agent(app);
+
+  const signupResponse = await sessionAgent
+    .post("/api/auth/sign-up/email")
+    .set("Origin", "http://localhost:5173")
+    .send({
+      name: "Delivery Replay Test User",
+      email: `delivery-replay-test-${randomBytes(8).toString("hex")}@example.com`,
+      password: "Test-password-123!",
+    });
+
+  expect(signupResponse.status).toBe(200);
+
+  userId = signupResponse.body.user.id;
+
+  await prisma.membership.create({
+    data: {
+      userId,
+      ownerId,
+      role: "OWNER",
+    },
+  });
 });
 
 afterEach(async () => {
@@ -44,17 +59,23 @@ afterEach(async () => {
       where: { id: ownerId },
     });
   }
-  if (otherOwnerId) {
-    await prisma.owner.delete({
-      where: { id: otherOwnerId },
+
+  if (userId) {
+    await prisma.user.delete({
+      where: { id: userId },
     });
-    otherOwnerId = undefined;
   }
 });
 
 afterAll(async () => {
   await prisma.$disconnect();
 });
+
+function authenticatedRequest(deliveryId: string) {
+  return sessionAgent
+    .post(`/api/deliveries/${deliveryId}/replay`)
+    .set("X-Workspace-Id", ownerId);
+}
 
 describe("POST /api/deliveries/:id/replay", () => {
   it("replays a DEAD delivery while preserving its claim count and attempt history", async () => {
@@ -88,10 +109,8 @@ describe("POST /api/deliveries/:id/replay", () => {
 
     const before = Date.now();
 
-    const response = await request(app)
-      .post(`/api/deliveries/${delivery.id}/replay`)
-      .set("Authorization", `Bearer ${rawApiKey}`);
-    console.log("Response body:", response.body);
+    const response = await authenticatedRequest(delivery.id);
+
     const after = Date.now();
 
     expect(response.status).toBe(200);
@@ -141,9 +160,7 @@ describe("POST /api/deliveries/:id/replay", () => {
 
     const delivery = event.deliveries[0];
 
-    const response = await request(app)
-      .post(`/api/deliveries/${delivery.id}/replay`)
-      .set("Authorization", `Bearer ${rawApiKey}`);
+    const response = await authenticatedRequest(delivery.id);
 
     expect(response.status).toBe(409);
 
@@ -160,11 +177,6 @@ describe("POST /api/deliveries/:id/replay", () => {
     const otherOwner = await prisma.owner.create({
       data: {
         name: "Another Test Owner",
-        apiKeys: {
-          create: {
-            keyHash: hashApiKey(randomBytes(32).toString("base64url")),
-          },
-        },
         endpoints: {
           create: {
             url: "https://example.com/another-webhook",
@@ -176,8 +188,6 @@ describe("POST /api/deliveries/:id/replay", () => {
         endpoints: true,
       },
     });
-
-    otherOwnerId = otherOwner.id;
 
     const event = await prisma.event.create({
       data: {
@@ -200,9 +210,7 @@ describe("POST /api/deliveries/:id/replay", () => {
 
     const delivery = event.deliveries[0];
 
-    const response = await request(app)
-      .post(`/api/deliveries/${delivery.id}/replay`)
-      .set("Authorization", `Bearer ${rawApiKey}`);
+    const response = await authenticatedRequest(delivery.id);
 
     expect(response.status).toBe(404);
 
@@ -213,6 +221,10 @@ describe("POST /api/deliveries/:id/replay", () => {
     expect(unchanged.status).toBe("DEAD");
     expect(unchanged.retryCount).toBe(8);
     expect(unchanged.claimCount).toBe(8);
+
+    await prisma.owner.delete({
+      where: { id: otherOwner.id },
+    });
   });
 
   it("allows only one successful replay when requests happen concurrently", async () => {
@@ -237,10 +249,7 @@ describe("POST /api/deliveries/:id/replay", () => {
 
     const delivery = event.deliveries[0];
 
-    const makeRequest = () =>
-      request(app)
-        .post(`/api/deliveries/${delivery.id}/replay`)
-        .set("Authorization", `Bearer ${rawApiKey}`);
+    const makeRequest = () => authenticatedRequest(delivery.id);
 
     const responses = await Promise.all([makeRequest(), makeRequest()]);
 
