@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { AlertCircle, ArrowUpRight, Clock, Inbox, Loader2 } from 'lucide-react'
 import { fetchOverview } from '@/api/overview'
 import type { OverviewWindow } from '@/types/overview'
+import { useWorkspace } from '@/context/workspace-context'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -38,10 +39,12 @@ function failureLabel(httpStatus: number | null, error: string | null): string {
 
 function OverviewPage() {
 	const [window, setWindow] = useState<OverviewWindow>('24h')
+	const { activeWorkspace } = useWorkspace()
+	const workspaceId = activeWorkspace!.id
 
 	const { data, isPending, isError, error, isFetching, isPlaceholderData } = useQuery({
-		queryKey: ['overview', window],
-		queryFn: () => fetchOverview(window),
+		queryKey: ['ws', workspaceId, 'overview', window],
+		queryFn: () => fetchOverview(workspaceId, window),
 		placeholderData: keepPreviousData,
 	})
 

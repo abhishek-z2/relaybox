@@ -8,27 +8,34 @@ export class ApiError extends Error {
   }
 }
 
+export type ApiRequestOptions = RequestInit & {
+  workspaceId?: string;
+};
+
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit = {},
+  options: ApiRequestOptions = {},
 ): Promise<T> {
-  const apiKey = sessionStorage.getItem("relaybox_api_key");
-  if (!apiKey) {
-    throw new ApiError(401, "API key is missing");
+  const { workspaceId, ...init } = options;
+  const headers = new Headers(init.headers);
+  if (workspaceId) {
+    headers.set("X-Workspace-Id", workspaceId);
   }
-  const headers = new Headers(options.headers);
-  headers.set("Authorization", `Bearer ${apiKey}`);
+
   const response = await fetch(path, {
-    ...options,
+    ...init,
+    credentials: "include",
     headers,
   });
 
-  const data = await response.json();
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : null;
   if (!response.ok) {
-    throw new ApiError(
-      response.status,
-      data.error ?? `Request failed with status ${response.status}`,
-    );
+    const message =
+      data && typeof data === "object" && "error" in data && typeof data.error === "string"
+        ? data.error
+        : `Request failed with status ${response.status}`;
+    throw new ApiError(response.status, message);
   }
   return data as T;
 }

@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 import { fetchDelivery, replayDelivery } from "../api/deliveries";
+import { useWorkspace } from "../context/workspace-context";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,22 +50,24 @@ function attemptVariant(outcome: string | null) {
 function DeliveryDetailPage() {
 	const { deliveryId } = useParams();
 	const queryClient = useQueryClient();
+	const { activeWorkspace } = useWorkspace();
+	const workspaceId = activeWorkspace!.id;
 
 	const { data, isPending, isError, error } = useQuery({
-		queryKey: ["deliveries", deliveryId],
-		queryFn: () => fetchDelivery(deliveryId!),
+		queryKey: ["ws", workspaceId, "deliveries", deliveryId],
+		queryFn: () => fetchDelivery(workspaceId, deliveryId!),
 		enabled: Boolean(deliveryId),
 	});
 
 	const replayMutation = useMutation({
-		mutationFn: () => replayDelivery(deliveryId!),
+		mutationFn: () => replayDelivery(workspaceId, deliveryId!),
 		onSuccess: () => {
 			toast.success("Delivery queued for replay");
 			queryClient.invalidateQueries({
-				queryKey: ["deliveries", deliveryId],
+				queryKey: ["ws", workspaceId, "deliveries"],
 			});
 			queryClient.invalidateQueries({
-				queryKey: ["events", data?.delivery.eventId],
+				queryKey: ["ws", workspaceId, "events"],
 			});
 		},
 		onError: (err) => {

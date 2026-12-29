@@ -1,6 +1,7 @@
 import { useParams, Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { fetchEvent } from '../api/events'
+import { useWorkspace } from '../context/workspace-context'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -33,6 +34,8 @@ function statusVariant(status: string) {
 
 function EventDetailPage() {
 	const { eventId } = useParams()
+	const { activeWorkspace } = useWorkspace()
+	const workspaceId = activeWorkspace!.id
 
 	const {
 		data,
@@ -40,8 +43,8 @@ function EventDetailPage() {
 		isError,
 		error,
 	} = useQuery({
-		queryKey: ['events', eventId],
-		queryFn: () => fetchEvent(eventId!),
+		queryKey: ['ws', workspaceId, 'events', eventId],
+		queryFn: () => fetchEvent(workspaceId, eventId!),
 		enabled: Boolean(eventId),
 	})
 

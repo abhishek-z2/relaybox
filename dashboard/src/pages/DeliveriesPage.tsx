@@ -6,6 +6,7 @@ import { fetchDeliveries } from '@/api/deliveries'
 import { fetchEndpoints } from '@/api/endpoints'
 import type { DeliveryStatus } from '@/types/delivery'
 import { formatDateTime, formatRelative } from '@/lib/format'
+import { useWorkspace } from '@/context/workspace-context'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -61,11 +62,13 @@ function DeliveriesPage() {
 	const [status, setStatus] = useState<StatusFilter>('ALL')
 	const [endpointId, setEndpointId] = useState('')
 	const limit = 25
+	const { activeWorkspace } = useWorkspace()
+	const workspaceId = activeWorkspace!.id
 
 	const { data, isPending, isError, error, isFetching, isPlaceholderData } = useQuery({
-		queryKey: ['deliveries', { page, limit, status, endpointId }],
+		queryKey: ['ws', workspaceId, 'deliveries', page, { limit, status, endpointId }],
 		queryFn: () =>
-			fetchDeliveries({
+			fetchDeliveries(workspaceId, {
 				page,
 				limit,
 				status: status === 'ALL' ? undefined : status,
@@ -75,8 +78,8 @@ function DeliveriesPage() {
 	})
 
 	const endpointsQuery = useQuery({
-		queryKey: ['endpoints'],
-		queryFn: fetchEndpoints,
+		queryKey: ['ws', workspaceId, 'endpoints'],
+		queryFn: () => fetchEndpoints(workspaceId),
 	})
 
 	const updating = isFetching && isPlaceholderData

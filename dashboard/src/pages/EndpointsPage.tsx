@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { createEndpoint, fetchEndpoints, updateEndpoint } from '@/api/endpoints'
 import type { Endpoint } from '@/types/endpoint'
 import { formatDateTime, formatRelative } from '@/lib/format'
+import { useWorkspace } from '@/context/workspace-context'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -31,6 +32,8 @@ function isValidEndpointUrl(value: string): boolean {
 
 function EndpointsPage() {
 	const queryClient = useQueryClient()
+	const { activeWorkspace } = useWorkspace()
+	const workspaceId = activeWorkspace!.id
 	const [dialogOpen, setDialogOpen] = useState(false)
 	const [stage, setStage] = useState<CreateStage>('form')
 	const [url, setUrl] = useState('')
@@ -42,18 +45,18 @@ function EndpointsPage() {
 	const [pendingToggleId, setPendingToggleId] = useState<string | null>(null)
 
 	const { data, isPending, isError, error } = useQuery({
-		queryKey: ['endpoints'],
-		queryFn: fetchEndpoints,
+		queryKey: ['ws', workspaceId, 'endpoints'],
+		queryFn: () => fetchEndpoints(workspaceId),
 	})
 
 	const toggleMutation = useMutation({
-		mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => updateEndpoint(id, enabled),
+		mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => updateEndpoint(workspaceId, id, enabled),
 		onMutate: ({ id }) => {
 			setPendingToggleId(id)
 		},
 		onSuccess: (_endpoint, variables) => {
 			toast.success(variables.enabled ? 'Endpoint enabled' : 'Endpoint disabled')
-			void queryClient.invalidateQueries({ queryKey: ['endpoints'] })
+			void queryClient.invalidateQueries({ queryKey: ['ws', workspaceId, 'endpoints'] })
 		},
 		onError: (err) => {
 			toast.error(err instanceof Error ? err.message : 'Failed to update endpoint')
@@ -124,13 +127,13 @@ function EndpointsPage() {
 		setIsCreating(true)
 
 		try {
-			const response = await createEndpoint(trimmedUrl)
+			const response = await createEndpoint(workspaceId, trimmedUrl)
 			const secret = response.signingSecret
 			setCreatedEndpoint({ id: response.id, url: response.url })
 			setCreatedSecret(secret)
 			setStage('secret')
 			setCopied(false)
-			void queryClient.invalidateQueries({ queryKey: ['endpoints'] })
+			void queryClient.invalidateQueries({ queryKey: ['ws', workspaceId, 'endpoints'] })
 		} catch (err) {
 			setFormError(err instanceof Error ? err.message : 'Failed to create endpoint')
 		} finally {

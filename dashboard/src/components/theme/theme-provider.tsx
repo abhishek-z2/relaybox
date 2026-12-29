@@ -1,14 +1,5 @@
-import { createContext, useContext, useEffect, useState } from "react"
-
-type Theme = "dark" | "light"
-
-type ThemeContextValue = {
-  theme: Theme
-  setTheme: (theme: Theme) => void
-  toggleTheme: () => void
-}
-
-const ThemeContext = createContext<ThemeContextValue | undefined>(undefined)
+import { useEffect, useState, type ReactNode } from "react"
+import { ThemeContext, type Theme } from "./theme-context"
 
 const STORAGE_KEY = "relaybox_theme"
 
@@ -18,7 +9,7 @@ function getInitialTheme(): Theme {
   return "dark"
 }
 
-export function ThemeProvider({ children }: { children: React.ReactNode }) {
+export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(getInitialTheme)
 
   useEffect(() => {
@@ -36,10 +27,4 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       {children}
     </ThemeContext.Provider>
   )
-}
-
-export function useTheme() {
-  const ctx = useContext(ThemeContext)
-  if (!ctx) throw new Error("useTheme must be used within ThemeProvider")
-  return ctx
 }

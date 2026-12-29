@@ -1,59 +1,23 @@
-import { Outlet } from 'react-router'
-import Sidebar from '../components/layout/Sidebar'
-import Header from '../components/layout/Header'
-import { useState, useEffect } from 'react'
-import ApiKeyForm from '../components/auth/ApiKeyForm'
-import { useQuery } from "@tanstack/react-query"
-import { validateApiKey } from '../api/auth'
-import { ApiError } from '../api/client'
-import { Button } from '@/components/ui/button'
-import { AlertCircle, Loader2 } from 'lucide-react'
+import { Navigate, Outlet } from "react-router";
+import { AlertCircle, Loader2 } from "lucide-react";
+import Sidebar from "../components/layout/Sidebar";
+import Header from "../components/layout/Header";
+import { Button } from "@/components/ui/button";
+import { WorkspaceProvider } from "../components/workspace/WorkspaceProvider";
+import { useWorkspace } from "../context/workspace-context";
 
-function DashboardLayout() {
-	const [apiKey, setApiKey] = useState(
-		() => sessionStorage.getItem('relaybox_api_key') ?? ''
-	)
-	const [authError, setAuthError] = useState('')
+function DashboardLayoutContent() {
+	const { activeWorkspace, isPending, isError, error, refetchWorkspaces } = useWorkspace();
 
-	const {
-		isPending,
-		isError,
-		error,
-		refetch,
-	} = useQuery({
-		queryKey: ['auth', 'validate'],
-		queryFn: validateApiKey,
-		enabled: Boolean(apiKey),
-		retry: false
-	})
-
-	useEffect(() => {
-		if (error instanceof ApiError && error.status === 401) {
-			sessionStorage.removeItem('relaybox_api_key')
-			setApiKey('')
-			setAuthError('Invalid API key. Please check your credentials and try again.')
-		}
-	}, [error])
-
-	function handleKeySubmit(key: string) {
-		sessionStorage.setItem('relaybox_api_key', key)
-		setApiKey(key)
-		setAuthError('')
-	}
-	if (!apiKey) {
-		return (
-			<ApiKeyForm onSubmit={handleKeySubmit} error={authError} />
-		)
-	}
 	if (isPending) {
 		return (
 			<div className="flex min-h-screen items-center justify-center bg-background text-foreground">
 				<div className="flex items-center gap-3 rounded-lg border border-border bg-surface-low px-5 py-4">
 					<Loader2 className="size-4 animate-spin text-primary" />
-					<p className="text-[13px] text-muted-foreground">Validating API key...</p>
+					<p className="text-[13px] text-muted-foreground">Loading workspace...</p>
 				</div>
 			</div>
-		)
+		);
 	}
 
 	if (isError) {
@@ -65,27 +29,24 @@ function DashboardLayout() {
 							<AlertCircle className="size-4" />
 						</div>
 						<div>
-							<h1 className="text-[15px] font-semibold">Could not validate API key</h1>
-							<p className="mt-1 text-[13px] leading-5 text-muted-foreground">{error.message}</p>
+							<h1 className="text-[15px] font-semibold">Could not load workspaces</h1>
+							<p className="mt-1 text-[13px] leading-5 text-muted-foreground">
+								{error?.message ?? "Please try again."}
+							</p>
 						</div>
 					</div>
-					<div className="mt-5 flex gap-2">
-						<Button onClick={() => void refetch()}>Try again</Button>
-						<Button
-							variant="outline"
-							onClick={() => {
-								sessionStorage.removeItem('relaybox_api_key')
-								setApiKey('')
-								setAuthError('')
-							}}
-						>
-							Use different key
-						</Button>
+					<div className="mt-5">
+						<Button onClick={() => void refetchWorkspaces()}>Try again</Button>
 					</div>
 				</div>
 			</div>
-		)
+		);
 	}
+
+	if (!activeWorkspace) {
+		return <Navigate to="/workspaces/new" replace />;
+	}
+
 	return (
 		<div className="flex min-h-screen bg-background text-foreground">
 			<Sidebar />
@@ -94,13 +55,21 @@ function DashboardLayout() {
 				<Header />
 
 				<main className="flex-1 overflow-auto bg-surface p-6">
-					<div className="mx-auto max-w-7xl">
+					<div key={activeWorkspace.id} className="mx-auto max-w-7xl">
 						<Outlet />
 					</div>
 				</main>
 			</div>
 		</div>
-	)
+	);
 }
 
-export default DashboardLayout
+function DashboardLayout() {
+	return (
+		<WorkspaceProvider>
+			<DashboardLayoutContent />
+		</WorkspaceProvider>
+	);
+}
+
+export default DashboardLayout;

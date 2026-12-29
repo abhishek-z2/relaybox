@@ -2,6 +2,7 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useState } from 'react'
 import { fetchEvents } from '../api/events'
+import { useWorkspace } from '../context/workspace-context'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,6 +18,8 @@ import { AlertCircle, ArrowUpRight, Inbox, Loader2 } from 'lucide-react'
 
 function EventsPage() {
 	const [page, setPage] = useState(1)
+	const { activeWorkspace } = useWorkspace()
+	const workspaceId = activeWorkspace!.id
 	const {
 		data,
 		isPending,
@@ -24,8 +27,8 @@ function EventsPage() {
 		error,
 		isPlaceholderData,
 	} = useQuery({
-		queryKey: ['events', page, 20],
-		queryFn: () => fetchEvents(page, 20),
+		queryKey: ['ws', workspaceId, 'events', page, 20],
+		queryFn: () => fetchEvents(workspaceId, page, 20),
 		placeholderData: keepPreviousData
 	})
 

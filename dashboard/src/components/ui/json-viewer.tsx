@@ -1,7 +1,7 @@
 import JsonView from '@uiw/react-json-view'
 import { githubLightTheme } from '@uiw/react-json-view/githubLight'
 import { githubDarkTheme } from '@uiw/react-json-view/githubDark'
-import { useTheme } from '@/components/theme/theme-provider'
+import { useTheme } from '@/components/theme/theme-context'
 
 type JsonViewerProps = {
 	value: unknown
