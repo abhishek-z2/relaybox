@@ -8,6 +8,7 @@ import dashboardRouter from "./routes/dashboard.js";
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./lib/auth.js";
 import workspaceRouter from "./routes/workspaces.js";
+import apiKeyRouter from "./routes/api-keys.js";
 
 const app = express();
 
@@ -21,6 +22,7 @@ app.use("/api/events", eventRouter);
 app.use("/api/endpoints", endpointRouter);
 app.use("/api/deliveries", deliveryRouter);
 app.use("/api/dashboard", dashboardRouter);
+app.use("/api/api-keys", apiKeyRouter);
 
 app.use("/api", requireApiKey, rateLimit);
 
