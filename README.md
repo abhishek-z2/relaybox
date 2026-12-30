@@ -1,58 +1,131 @@
 # Relaybox
 
-Relaybox is a webhook delivery and reliability platform built with Node.js, TypeScript, Express, Prisma, and PostgreSQL.
+**A webhook delivery and reliability platform built with Node.js, TypeScript, Express, PostgreSQL, and React.**
 
-Applications submit events to Relaybox. Relaybox stores each event and creates a delivery record for every enabled endpoint belonging to the authenticated owner. The platform is being developed to support asynchronous delivery, retries, delivery history, dead-lettering, and manual replay.
+Relaybox lets applications submit events to a workspace and delivers those events to its configured webhook endpoints. It handles asynchronous delivery, retries, delivery history, dead-lettering, and manual replay.
 
-**Current status:** M1 — Foundation and endpoint management; M2 — Event ingestion and fan-out.
+The platform is designed around **at-least-once delivery**, with PostgreSQL serving as both the application database and the delivery queue.
+
+## Features
+
+### Event ingestion
+
+- Submit events through `POST /api/events` using an API key.
+- Validate incoming event data with Zod.
+- Persist events and create delivery records for enabled endpoints in a single database transaction.
+- Support idempotency through the `Idempotency-Key` request header.
+- Enforce idempotency with a database unique constraint on `(ownerId, idempotencyKey)`.
+
+### Authentication and workspaces
+
+- Session-based dashboard authentication using Better Auth.
+- Workspace isolation through owner-scoped membership.
+- Workspace roles with owner-level permissions.
+- API keys for programmatic event ingestion.
+- API keys are stored as SHA-256 hashes, never as plaintext.
+- API key creation and revocation through the dashboard API.
+- Newly generated API keys are returned only once.
+
+### Webhook delivery
+
+- Asynchronous delivery through background workers.
+- PostgreSQL-based job claiming using `FOR UPDATE SKIP LOCKED`.
+- Lease-based delivery processing and recovery of expired leases.
+- Configurable retry limits and exponential backoff.
+- Dead-lettering for deliveries that exhaust their retry opportunities.
+- Manual replay of dead deliveries.
+- Delivery attempt history for inspecting individual attempts.
+- HMAC-based webhook signatures.
+
+### Security
+
+- Workspace-scoped access to dashboard resources.
+- Endpoint ownership validation.
+- SSRF protection for configured webhook URLs.
+- DNS resolution and IP validation to prevent requests to restricted addresses.
+- Redirect rejection during webhook delivery.
+- Endpoint signing secrets are returned when an endpoint is created.
+
+### Dashboard
+
+- React and TypeScript dashboard.
+- Workspace-aware authentication and navigation.
+- Overview of event and delivery activity.
+- Event and delivery inspection.
+- Delivery attempt history and manual replay.
+- Endpoint management.
+- API key creation, listing, and revocation.
+
+## Architecture
+
+Relaybox uses PostgreSQL as the source of truth for both application data and delivery jobs. There is no separate job queue table.
+
+When an event is submitted:
+
+1. Relaybox authenticates the API key and identifies its workspace.
+2. The event is validated and persisted.
+3. A delivery record is created for every enabled endpoint in that workspace.
+4. A background worker claims pending deliveries using PostgreSQL row-level locking.
+5. The worker sends the event to the configured endpoint.
+6. The delivery is marked successful or scheduled for another attempt.
+7. Deliveries that exhaust their retry opportunities become dead-lettered and can be manually replayed.
+
+Delivery claiming uses `FOR UPDATE SKIP LOCKED` to allow multiple workers to process deliveries concurrently without claiming the same available job.
+
+The system uses leases and a claim-generation counter to protect against stale workers updating deliveries after their claims have expired.
 
 ## Tech Stack
 
-- **Runtime:** Node.js
-- **Language:** TypeScript
-- **HTTP framework:** Express 5
-- **ORM:** Prisma 7
-- **Database:** PostgreSQL 16
-- **Validation:** Zod
-- **Testing:** Vitest and Supertest
-- **Development environment:** Docker Compose
-
-## Current Features
-
-### Authentication and endpoint management
-
-- API-key-based authentication.
-- API keys are stored as SHA-256 hashes.
-- Endpoint management is scoped to the authenticated owner.
-- Endpoints can be enabled or disabled.
-- Disabled endpoints do not receive deliveries for newly submitted events.
-
-### Event ingestion and fan-out
-
-- Submit events through `POST /api/events`.
-- Validate incoming event data using Zod.
-- Persist events and create delivery records in a single database transaction.
-- Create deliveries only for enabled endpoints belonging to the event's owner.
-- Support idempotency through the `Idempotency-Key` request header.
-- Enforce idempotency with a database unique constraint on `(ownerId, idempotencyKey)`.
-- List events using pagination.
-- Retrieve an event along with its delivery records.
+| Area | Technologies |
+|---|---|
+| Runtime | Node.js |
+| Backend | TypeScript, Express 5 |
+| ORM | Prisma 7 |
+| Database | PostgreSQL 16 |
+| Cache / Supporting infrastructure | Redis |
+| Validation | Zod |
+| Authentication | Better Auth |
+| Frontend | React, TypeScript |
+| Routing | React Router |
+| Data fetching | TanStack Query |
+| Styling | Tailwind CSS |
+| Testing | Vitest, Supertest |
+| Development | Docker Compose |
 
 ## API
 
-All API routes require a valid API key unless stated otherwise.
+### Authentication model
+
+Relaybox uses two authentication mechanisms:
+
+- **Dashboard APIs:** Better Auth session cookies and the `X-Workspace-Id` header. The authenticated user must belong to the requested workspace.
+- **Event ingestion:** API key authentication through the `Authorization: Bearer` header.
+
+Event ingestion does not require a workspace header. The API key identifies the workspace.
+
+### Main endpoints
 
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/health` | Health check |
 | `POST` | `/api/events` | Submit an event |
-| `GET` | `/api/events` | List events with pagination |
+| `GET` | `/api/events` | List workspace events |
 | `GET` | `/api/events/:id` | Retrieve an event and its deliveries |
-| | `/api/endpoints` | Endpoint management routes |
+| `GET` | `/api/endpoints` | List endpoints |
+| `POST` | `/api/endpoints` | Create an endpoint |
+| `PATCH` | `/api/endpoints/:id` | Update an endpoint |
+| `DELETE` | `/api/endpoints/:id` | Disable an endpoint |
+| `GET` | `/api/deliveries` | List deliveries |
+| `GET` | `/api/deliveries/:id` | Retrieve delivery details |
+| `POST` | `/api/deliveries/:id/replay` | Replay a dead delivery |
+| `GET` | `/api/dashboard/overview` | Retrieve dashboard metrics |
+| `GET` | `/api/api-keys` | List workspace API keys |
+| `POST` | `/api/api-keys` | Create an API key |
+| `DELETE` | `/api/api-keys/:id` | Revoke an API key |
+
+Dashboard endpoints require an authenticated session and a valid workspace context. API key management is restricted according to workspace role.
 
 ### Event submission
-
-Example request:
 
 ```http
 POST /api/events
@@ -73,21 +146,25 @@ Authorization: Bearer YOUR_API_KEY
 
 A successful new submission returns `202 Accepted` with the event ID.
 
-Submitting the same idempotency key again for the same owner returns the original event rather than creating another event or additional deliveries.
+Submitting the same idempotency key again for the same workspace returns the original event rather than creating duplicate events or deliveries.
 
-### Event listing
+### Webhook signatures
+
+Webhook requests include the following headers:
 
 ```http
-GET /api/events?page=1&limit=20
+Relaybox-Event-Id: <event-id>
+Relaybox-Timestamp: <unix-timestamp>
+Relaybox-Signature: <signature>
 ```
 
-Pagination defaults to page `1` and limit `20`. The maximum page size is `100`.
+The signature is generated using HMAC and the endpoint's signing secret. Receivers can use these headers to verify the authenticity and integrity of incoming webhook requests.
 
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js
+- Node.js 22+
 - npm
 - Docker and Docker Compose
 
@@ -104,7 +181,15 @@ cd relaybox
 npm install
 ```
 
-### 3. Start PostgreSQL
+Install the dashboard dependencies:
+
+```bash
+cd dashboard
+npm install
+cd ..
+```
+
+### 3. Start infrastructure
 
 ```bash
 docker compose up -d
@@ -112,73 +197,112 @@ docker compose up -d
 
 The development database is exposed on port `5433` on the host.
 
-The Compose configuration uses the following development credentials:
+The local Compose configuration provides PostgreSQL and Redis.
+
+Development database credentials:
 
 - Database: `relaybox`
 - User: `relaybox`
 - Password: `relaybox_dev`
 
-These credentials are for local development only.
+These credentials are intended for local development only.
 
 ### 4. Configure environment variables
 
-Configure the required environment variables described in `src/config/env.ts` and `prisma7.config.ts`, including the PostgreSQL connection details.
+Configure the required environment variables using the configuration definitions in `src/config/env.ts` and `prisma7.config.ts`.
 
-### 5. Apply database migrations and bootstrap
+You will need to configure the PostgreSQL connection, Redis connection, and authentication-related settings required by the application.
 
-Apply the Prisma migrations:
+Do not commit production secrets or environment files.
+
+### 5. Apply database migrations
 
 ```bash
 npx prisma migrate deploy
 ```
 
-Run the bootstrap script:
+Run the database bootstrap script if required by the local development setup:
 
 ```bash
 npm run db:bootstrap
 ```
 
-The bootstrap script provisions the initial owner and API key for development.
-
-### 6. Start the development server
+### 6. Start the backend
 
 ```bash
 npm run dev
 ```
 
+### 7. Start the dashboard
+
+In a separate terminal:
+
+```bash
+cd dashboard
+npm run dev
+```
+
+The dashboard uses the Vite development proxy to communicate with the backend.
+
 ## Development Commands
+
+### Backend
 
 | Command | Description |
 |---|---|
-| `npm run dev` | Start the development server with automatic restarts |
+| `npm run dev` | Start the backend development server |
+| `npm run worker` | Start the delivery worker |
 | `npm run build` | Compile TypeScript into `dist/` |
 | `npm start` | Start the compiled application |
-| `npm run typecheck` | Run TypeScript type checking without emitting files |
-| `npm test` | Run the test suite with Vitest |
-| `npm run db:bootstrap` | Bootstrap the initial owner and API key |
+| `npm run typecheck` | Run TypeScript type checking |
+| `npm test` | Run the test suite |
+| `npm run db:bootstrap` | Run the database bootstrap script |
 
-## Testing
+### Dashboard
 
-Run the complete test suite:
+Run these commands from the `dashboard/` directory.
 
-```bash
-npm test
-```
+| Command | Description |
+|---|---|
+| `npm run dev` | Start the Vite development server |
+| `npm run build` | Build the dashboard |
+| `npm run lint` | Run ESLint |
 
-The tests cover authentication, endpoint ownership, event ingestion, transactional rollback, idempotency, pagination, and event ownership boundaries.
+## Reliability and Delivery Guarantees
+
+Relaybox provides **at-least-once delivery**, not exactly-once delivery.
+
+A webhook request can reach its receiver successfully even if Relaybox fails to record the successful response. In such cases, the delivery may be attempted again.
+
+Receivers should therefore use the stable event ID to deduplicate events and make their handlers idempotent.
+
+The delivery system uses:
+
+- PostgreSQL row-level locking for concurrent job claiming.
+- Leases for tracking active delivery ownership.
+- Claim-generation fencing to prevent stale workers from completing deliveries.
+- Retry limits and backoff for transient failures.
+- Dead-lettering for exhausted deliveries.
+- Manual replay for recovering dead deliveries.
 
 ## Current Limitations
 
-- **No delivery worker yet:** Events and delivery records are persisted, but webhook requests are not processed asynchronously yet.
-- **Offset-based pagination:** Event listing uses page-based offset pagination. Concurrent insertions can shift results between page requests.
-- **Separate pagination queries:** Event retrieval and total counting are separate database queries, so pagination metadata may briefly differ from the returned records during concurrent writes.
-- **No delivery retry or replay processing yet:** These features are planned for later milestones.
-- **Signing-secret encryption:** Endpoint signing secrets are stored as-is in the current MVP. Encryption at rest is not implemented.
+- Endpoint signing secrets are currently stored as-is. Encryption at rest has not yet been implemented.
+- Delivery is at-least-once, so duplicate webhook requests are possible.
+- Event listing uses offset-based pagination.
+- The system is still evolving, and deployment and operational hardening are ongoing.
 
 ## Project Direction
 
-Relaybox is being developed incrementally through frozen milestones. The planned architecture uses PostgreSQL as both the application database and the delivery queue, with delivery records acting as jobs.
+Relaybox is developed through incremental, frozen milestones, with an emphasis on understanding and implementing the underlying backend engineering concepts.
 
-The intended delivery guarantee is **at-least-once**. Receivers should use the stable event ID to deduplicate events because the same event may be delivered more than once.
+The project explores:
 
-See the project plan for the complete architectural decisions and milestone requirements.
+- Transactional event ingestion and fan-out.
+- Multi-tenant authentication and authorization.
+- Concurrent job processing with PostgreSQL.
+- Lease-based distributed coordination.
+- Retry mechanisms and failure recovery.
+- Webhook signing and SSRF protection.
+- Observability and operational tooling.
+
