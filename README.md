@@ -113,8 +113,8 @@ Event ingestion does not require a workspace header. The API key identifies the 
 | `GET` | `/api/events/:id` | Retrieve an event and its deliveries |
 | `GET` | `/api/endpoints` | List endpoints |
 | `POST` | `/api/endpoints` | Create an endpoint |
-| `PATCH` | `/api/endpoints/:id` | Update an endpoint |
-| `DELETE` | `/api/endpoints/:id` | Disable an endpoint |
+| `PATCH` | `/api/endpoints/:id` | Enable/Disable an endpoint |
+| `DELETE` | `/api/endpoints/:id` | Delete an endpoint |
 | `GET` | `/api/deliveries` | List deliveries |
 | `GET` | `/api/deliveries/:id` | Retrieve delivery details |
 | `POST` | `/api/deliveries/:id/replay` | Replay a dead delivery |
