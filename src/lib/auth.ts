@@ -17,5 +17,8 @@ export const auth = betterAuth({
     enabled: true,
   },
 
-  trustedOrigins: ["http://localhost:5173"],
+  trustedOrigins:
+    env.NODE_ENV === "production"
+      ? [env.BETTER_AUTH_URL]
+      : ["http://localhost:5173"],
 });
