@@ -68,9 +68,6 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Run tests
-        run: npm test
-
       - name: Generate test TLS certificates
         run: |
           set -euo pipefail
@@ -129,6 +126,9 @@ jobs:
             -verify_hostname relaybox.test \
             -CAfile tests/certs/ca.crt \
             tests/certs/server.crt
+
+      - name: Run tests
+        run: npm test
 
       - name: Build backend
         run: npm run build
