@@ -71,6 +71,65 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Generate test TLS certificates
+        run: |
+          set -euo pipefail
+
+          mkdir -p tests/certs
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          # Generate a test Certificate Authority
+          openssl req -x509 -newkey rsa:2048 \
+            -keyout "$TMP_DIR/ca.key" \
+            -out tests/certs/ca.crt \
+            -days 2 -nodes -sha256 \
+            -subj "/CN=Relaybox Test CA" \
+            -addext "basicConstraints=critical,CA:TRUE" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign"
+
+          # Generate the trusted server's private key and CSR
+          openssl req -new -newkey rsa:2048 \
+            -keyout tests/certs/server.key \
+            -out "$TMP_DIR/server.csr" \
+            -nodes \
+            -subj "/CN=relaybox.test"
+
+          # Define server certificate extensions
+          printf '%s\n' \
+            "basicConstraints=critical,CA:FALSE" \
+            "keyUsage=critical,digitalSignature,keyEncipherment" \
+            "extendedKeyUsage=serverAuth" \
+            "subjectAltName=DNS:relaybox.test" \
+            > "$TMP_DIR/server.ext"
+
+          # Sign the server certificate using our test CA
+          openssl x509 -req \
+            -in "$TMP_DIR/server.csr" \
+            -CA tests/certs/ca.crt \
+            -CAkey "$TMP_DIR/ca.key" \
+            -CAcreateserial \
+            -CAserial "$TMP_DIR/ca.srl" \
+            -out tests/certs/server.crt \
+            -days 2 -sha256 \
+            -extfile "$TMP_DIR/server.ext"
+
+          # Generate a separate, self-signed (untrusted) server
+          openssl req -x509 -newkey rsa:2048 \
+            -keyout tests/certs/wrong-server.key \
+            -out tests/certs/wrong-server.crt \
+            -days 2 -nodes -sha256 \
+            -subj "/CN=relaybox.test" \
+            -addext "basicConstraints=critical,CA:FALSE" \
+            -addext "extendedKeyUsage=serverAuth" \
+            -addext "subjectAltName=DNS:relaybox.test"
+
+          # Verify the trusted certificate and hostname
+          openssl verify \
+            -verify_hostname relaybox.test \
+            -CAfile tests/certs/ca.crt \
+            tests/certs/server.crt
+
       - name: Build backend
         run: npm run build
 
